@@ -35,12 +35,17 @@ bool supported_edge_header(const filesystem::path& file) {
 vector<DataSource> discover_data_sources(const string& directory) {
   vector<DataSource> result;
   const filesystem::path root = filesystem::u8path(directory);
-  error_code error;
-  if (!filesystem::is_directory(root, error)) return result;
+  error_code directory_error;
+  if (!filesystem::is_directory(root, directory_error)) return result;
 
-  for (const filesystem::directory_entry& entry :
-       filesystem::directory_iterator(root, error)) {
-    if (error || !entry.is_regular_file()) continue;
+  error_code iteration_error;
+  filesystem::directory_iterator iterator(root, iteration_error);
+  const filesystem::directory_iterator end;
+  for (; !iteration_error && iterator != end;
+       iterator.increment(iteration_error)) {
+    const filesystem::directory_entry& entry = *iterator;
+    error_code file_error;
+    if (!entry.is_regular_file(file_error) || file_error) continue;
     const filesystem::path file = entry.path();
     if (file.extension() != ".csv") continue;
     const string stem = file.stem().string();
@@ -51,7 +56,9 @@ vector<DataSource> discover_data_sources(const string& directory) {
       source.name = stem.substr(0, stem.size() - 6);
       source.edges_file = file.string();
       const filesystem::path nodes = root / (source.name + "_nodes.csv");
-      if (filesystem::is_regular_file(nodes, error)) source.nodes_file = nodes.string();
+      error_code nodes_error;
+      if (filesystem::is_regular_file(nodes, nodes_error))
+        source.nodes_file = nodes.string();
     } else {
       if (!supported_edge_header(file)) continue;
       source.name = stem;
