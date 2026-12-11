@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -28,5 +29,11 @@ struct Graph {
 };
 
 Graph load_graph(const std::string& nodes_csv, const std::string& edges_csv);
+
+Graph load_edges_only(const std::string& edges_csv);
+
+Graph make_graph(
+    const std::vector<Node>& nodes,
+    const std::vector<std::tuple<std::string, std::string, long long>>& edges);
 
 }  // namespace route
