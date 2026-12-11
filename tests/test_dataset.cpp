@@ -68,6 +68,23 @@ TEST_CASE("auto_layout handles two disconnected nodes") {
   check_finite_in_box(graph);
 }
 
+TEST_CASE("auto_layout chooses no more crossings than its first seed") {
+  route::Graph first = route::load_edges_only("data/dataset.csv");
+  route::Graph chosen = first;
+  route::auto_layout(first, 23110016, 1);
+  route::auto_layout(chosen, 23110016, 8);
+  CHECK(route::layout_crossing_count(chosen) <=
+        route::layout_crossing_count(first));
+}
+
+TEST_CASE("figure 1 uses a non-crossing diamond") {
+  const route::Graph graph =
+      route::load_graph("data/fig1_nodes.csv", "data/fig1_edges.csv");
+  CHECK_EQ(route::layout_crossing_count(graph), static_cast<size_t>(0));
+  CHECK(graph.nodes[0].x < graph.nodes[1].x);
+  CHECK_EQ(graph.nodes[1].x, graph.nodes[2].x);
+}
+
 TEST_CASE("source target weight rejects a negative weight") {
   write_dataset_test_file("build/negative_weight.csv",
                           "source,target,weight\nA,B,-1\n");

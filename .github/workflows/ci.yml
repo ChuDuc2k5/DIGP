@@ -41,6 +41,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      DIGP_GFX_HIDDEN: 1
     defaults:
       run:
         shell: cmd
@@ -82,3 +84,29 @@ jobs:
           Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
           if ($script:failed) { exit 1 }
           exit 0
+      - name: Create graphics snapshots
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          foreach ($view in @('route', 'dijkstra', 'perm', 'matrix')) {
+            & ./build/route.exe --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --snapshot "build/fig1-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($view in @('route', 'dijkstra')) {
+            & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot "build/dataset-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $snapshots = @(
+            'build/fig1-route.bmp', 'build/fig1-dijkstra.bmp',
+            'build/fig1-perm.bmp', 'build/fig1-matrix.bmp',
+            'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp'
+          )
+          foreach ($file in $snapshots) {
+            if (-not (Test-Path $file) -or (Get-Item $file).Length -le 100000) {
+              throw "Snapshot missing or too small: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshots
+          path: build/*.bmp

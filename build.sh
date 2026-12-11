@@ -9,7 +9,16 @@ if [[ -n "${CI:-}" ]]; then
   flags+=(-Werror)
 fi
 
-g++ "${flags[@]}" src/*.cpp -o build/route
+case "$(uname -s)" in
+  MINGW*|MSYS*)
+    g++ "${flags[@]}" -Igfx -DDIGP_GRAPHICS src/*.cpp \
+      gfx/graphics_gdi.cpp -o build/route.exe -lgdi32 -luser32 \
+      -static-libgcc -static-libstdc++
+    ;;
+  *)
+    g++ "${flags[@]}" src/*.cpp -o build/route
+    ;;
+esac
 
 test_sources=()
 for source in src/*.cpp; do
