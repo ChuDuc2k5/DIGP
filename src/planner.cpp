@@ -58,7 +58,8 @@ optional<Itinerary> plan(const Graph& g, int s, int t,
 
   vector<DijkstraResult> runs;
   runs.reserve(sources.size());
-  for (const int source : sources) runs.push_back(dijkstra(g, source));
+  for (const int source : sources)
+    runs.push_back(dijkstra(g, source, trace != nullptr));
 
   if (trace != nullptr) {
     trace->sources = sources;

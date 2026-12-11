@@ -26,6 +26,7 @@ jobs:
             build/bench_*.md
       - name: Check console CLI
         run: |
+          ./build/route --edges missing.csv --help --bad | grep -q "Cách dùng:"
           ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --trace | grep -q "43.000"
           ./build/route --edges data/dataset.csv --from DA --to BHH --via SG,NB | grep -q "76.000"
           set +e
@@ -78,10 +79,12 @@ jobs:
             }
           }
           $script:failed = $false
+          Run-Case 'help-anywhere' @('--edges','missing.csv','--help','--bad') 0 'Cách dùng:'
           Run-Case 'fig1-BC' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','A','--to','D','--via','B,C','--trace') 0 '43.000'
           Run-Case 'dataset' @('--edges','data/dataset.csv','--from','DA','--to','BHH','--via','SG,NB') 0 '76.000'
           Run-Case 'isolated' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_isolated_nodes.csv','--from','A','--to','D','--via','E') 1 $null
           Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
+          Run-Case 'snapshot-unwritable' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','A','--to','D','--snapshot','nodir/x.bmp') 2 'Lỗi: không ghi được tệp ảnh nodir/x.bmp'
           if ($script:failed) { exit 1 }
           exit 0
       - name: Create graphics snapshots

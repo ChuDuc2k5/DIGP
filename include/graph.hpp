@@ -11,6 +11,8 @@ using namespace std;
 
 namespace route {
 
+constexpr long long MAX_EDGE_COST_VND = 1'000'000'000'000LL;
+
 struct Node {
   string id;
   string name;

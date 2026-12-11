@@ -2,7 +2,9 @@
 #include "test_framework.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -13,7 +15,7 @@ using namespace std;
 namespace {
 
 void write_test_file(const string& path, const string& contents) {
-  ofstream output(path, ios::binary);
+  ofstream output(filesystem::u8path(path), ios::binary);
   if (!output) {
     throw test_framework::Failure("cannot create test file: " + path);
   }
@@ -93,6 +95,29 @@ TEST_CASE("make_graph keeps only the cheapest duplicate edge") {
   CHECK(graph.adj[1] == expected_b);
 }
 
+TEST_CASE("make_graph rejects an edge cost above the supported limit") {
+  const vector<route::Node> nodes = {
+      {"A", "A", 0.0, 0.0}, {"B", "B", 1.0, 1.0}};
+  CHECK_THROWS_AS(route::make_graph(
+                      nodes, {{"A", "B", route::MAX_EDGE_COST_VND + 1}}),
+                  route::GraphError);
+  CHECK_THROWS_AS(route::make_graph(
+                      nodes, {{"A", "B", numeric_limits<long long>::max()}}),
+                  route::GraphError);
+}
+
+TEST_CASE("load_edges_only rejects an edge cost above the supported limit") {
+  write_test_file("build/huge_edges.csv",
+                  "u,v,cost_vnd\nA,B,1000000000001\n");
+  CHECK_THROWS_AS(route::load_edges_only("build/huge_edges.csv"),
+                  route::GraphError);
+
+  write_test_file("build/huge_thousands_edges.csv",
+                  "source,target,weight\nA,B,1000000001\n");
+  CHECK_THROWS_AS(route::load_edges_only("build/huge_thousands_edges.csv"),
+                  route::GraphError);
+}
+
 TEST_CASE("load_graph accepts a UTF-8 BOM and CRLF") {
   write_test_file("build/bom_nodes.csv",
                   "\xEF\xBB\xBFid,name,x,y\r\n"
@@ -107,6 +132,14 @@ TEST_CASE("load_graph accepts a UTF-8 BOM and CRLF") {
   CHECK_EQ(graph.nodes[0].name, string("Điểm A"));
   const vector<pair<int, long long>> expected = {{1, 123}};
   CHECK(graph.adj[0] == expected);
+}
+
+TEST_CASE("load_edges_only opens a UTF-8 path") {
+  const string path = "build/dữ_liệu_cạnh.csv";
+  write_test_file(path, "u,v,cost_vnd\nA,B,1234\n");
+  const route::Graph graph = route::load_edges_only(path);
+  CHECK_EQ(graph.nodes.size(), static_cast<size_t>(2));
+  CHECK_EQ(graph.adj[0][0].second, 1234LL);
 }
 
 TEST_CASE("load_graph loads graph7 with ten undirected edges") {

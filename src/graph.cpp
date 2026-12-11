@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <string>
@@ -49,7 +50,7 @@ void remove_trailing_cr(string& line) {
 }
 
 ifstream open_csv(const string& filename) {
-  ifstream input(filename, ios::binary);
+  ifstream input(filesystem::u8path(filename), ios::binary);
   if (!input) throw route::GraphError(filename + ": không mở được tệp");
   return input;
 }
@@ -109,6 +110,10 @@ long long parse_cost(const string& value, const string& filename,
   if (cost < 0)
     throw route::GraphError(
         at_line(filename, line, "chi phí âm (" + value + ")"));
+  if (cost > route::MAX_EDGE_COST_VND)
+    throw route::GraphError(at_line(
+        filename, line, "chi phí vượt quá giới hạn " +
+                            to_string(route::MAX_EDGE_COST_VND) + ": " + value));
   return cost;
 }
 
@@ -156,9 +161,10 @@ ParsedEdges parse_edges(
           filename, line_number, "không cho phép cạnh tự nối: " + fields[0]));
     long long cost = parse_cost(fields[2], filename, line_number);
     if (unit == CostUnit::thousands_of_vnd) {
-      if (cost > numeric_limits<long long>::max() / 1000)
+      if (cost > route::MAX_EDGE_COST_VND / 1000)
         throw route::GraphError(at_line(
-            filename, line_number, "chi phí vượt quá giới hạn: " + fields[2]));
+            filename, line_number, "chi phí vượt quá giới hạn " +
+                to_string(route::MAX_EDGE_COST_VND) + ": " + fields[2]));
       cost *= 1000;
     }
     parsed.edges.emplace_back(fields[0], fields[1], cost);
@@ -174,7 +180,8 @@ namespace route {
 
 int Graph::idOf(const string& code) const {
   const auto found = index.find(code);
-  if (found == index.end()) throw GraphError("unknown node id: " + code);
+  if (found == index.end())
+    throw GraphError("mã địa điểm không tồn tại: " + code);
   return found->second;
 }
 
@@ -206,6 +213,9 @@ Graph make_graph(const vector<Node>& nodes,
     if (u == v) throw GraphError("không cho phép cạnh tự nối: " + u);
     if (cost < 0)
       throw GraphError("chi phí âm (" + to_string(cost) + ")");
+    if (cost > MAX_EDGE_COST_VND)
+      throw GraphError("chi phí vượt quá giới hạn " +
+                       to_string(MAX_EDGE_COST_VND) + ": " + to_string(cost));
     const pair<int, int> key = minmax(u_it->second, v_it->second);
     const auto found = cheapest.find(key);
     if (found == cheapest.end() || cost < found->second) cheapest[key] = cost;

@@ -208,7 +208,12 @@ int run_route(const route::Graph& graph, const string& from,
     else if (snapshot_view == "perm") view = route::SnapshotView::perm;
     else if (snapshot_view == "matrix") view = route::SnapshotView::matrix;
     route::draw_snapshot(graph, *itinerary, trace, view);
-    route::save_graphics(snapshot);
+    try {
+      route::save_graphics(snapshot);
+    } catch (...) {
+      route::close_graphics();
+      throw;
+    }
     route::close_graphics();
   }
 #else
@@ -331,7 +336,7 @@ int interactive() {
     if (!read_line("Mã điểm đầu: ", from) ||
         !read_line("Mã điểm cuối: ", to) ||
         !read_line("Điểm ghé (cách nhau bởi dấu cách hoặc dấu phẩy): ", via) ||
-        !read_line("Hiện các bảng từng bước? [c/K]: ", trace))
+        !read_line("Hiện các bảng từng bước? (c/k): ", trace))
       return 0;
     try {
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
@@ -362,13 +367,13 @@ int main(int argc, char* argv[]) {
   SetConsoleCP(CP_UTF8);
 #endif
 
-  if (argc == 1) return interactive();
-  if (argc == 2 && string(argv[1]) == "--help") {
-    print_usage(cout);
-    return 0;
-  }
-
   try {
+    if (argc == 1) return interactive();
+    for (int i = 1; i < argc; ++i)
+      if (string(argv[i]) == "--help") {
+        print_usage(cout);
+        return 0;
+      }
     const Arguments arguments = parse_arguments(argc, argv);
     const route::Graph graph =
         arguments.nodes.empty()
@@ -382,6 +387,8 @@ int main(int argc, char* argv[]) {
   } catch (const route::GraphError& error) {
     cerr << "Lỗi: " << error.what() << '\n';
   } catch (const route::PlanError& error) {
+    cerr << "Lỗi: " << error.what() << '\n';
+  } catch (const exception& error) {
     cerr << "Lỗi: " << error.what() << '\n';
   }
   return 2;

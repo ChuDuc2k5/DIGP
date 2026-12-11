@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -30,20 +31,54 @@ constexpr int GRAPH_BACKGROUND = COLOR(250, 250, 250);
 enum class LegendMode { none, dijkstra, route };
 
 bool graphics_open = false;
+double coordinate_min_x = 0.0;
+double coordinate_max_x = 0.0;
+double coordinate_min_y = 0.0;
+double coordinate_max_y = 0.0;
+bool costs_in_thousands = true;
 
 bool hidden_mode() {
   const char* value = getenv("DIGP_GFX_HIDDEN");
   return value != nullptr && string(value) == "1";
 }
 
+void configure_graph_view(const Graph& graph) {
+  if (graph.nodes.empty()) {
+    coordinate_min_x = coordinate_max_x = 0.0;
+    coordinate_min_y = coordinate_max_y = 0.0;
+  } else {
+    coordinate_min_x = coordinate_max_x = graph.nodes.front().x;
+    coordinate_min_y = coordinate_max_y = graph.nodes.front().y;
+    for (const Node& node : graph.nodes) {
+      coordinate_min_x = min(coordinate_min_x, node.x);
+      coordinate_max_x = max(coordinate_max_x, node.x);
+      coordinate_min_y = min(coordinate_min_y, node.y);
+      coordinate_max_y = max(coordinate_max_y, node.y);
+    }
+  }
+  costs_in_thousands = true;
+  for (const auto& neighbors : graph.adj)
+    for (const auto& edge : neighbors)
+      costs_in_thousands = costs_in_thousands && edge.second % 1000 == 0;
+}
+
+int map_coordinate(double value, double minimum, double maximum,
+                   int low, int high) {
+  if (maximum == minimum) return (low + high) / 2;
+  return low + static_cast<int>(lround(
+      (value - minimum) * (high - low) / (maximum - minimum)));
+}
+
 int map_x(const Node& node) {
-  return GRAPH_LEFT + static_cast<int>(lround(
-                          node.x * (GRAPH_RIGHT - GRAPH_LEFT) / 100.0));
+  constexpr int margin = NODE_RADIUS + 12;
+  return map_coordinate(node.x, coordinate_min_x, coordinate_max_x,
+                        GRAPH_LEFT + margin, GRAPH_RIGHT - margin);
 }
 
 int map_y(const Node& node) {
-  return GRAPH_TOP + static_cast<int>(lround(
-                         node.y * (GRAPH_BOTTOM - GRAPH_TOP) / 100.0));
+  constexpr int margin = NODE_RADIUS + 12;
+  return map_coordinate(node.y, coordinate_min_y, coordinate_max_y,
+                        GRAPH_TOP + margin, GRAPH_BOTTOM - margin);
 }
 
 void text_at(int x, int y, const string& value) {
@@ -57,8 +92,12 @@ void reset_text() {
 
 string short_cost(long long cost) {
   if (cost >= INF) return "∞";
-  if (cost % 1000 == 0) return to_string(cost / 1000);
+  if (costs_in_thousands) return to_string(cost / 1000);
   return format_vnd(cost);
+}
+
+string edge_unit() {
+  return costs_in_thousands ? "nghìn đồng" : "đồng";
 }
 
 bool is_settled(const GraphHighlight& highlight, size_t index) {
@@ -374,6 +413,7 @@ void draw_graph_layers(const Graph& graph, const GraphHighlight& highlight,
                        size_t route_edges = 0,
                        const Itinerary* itinerary = nullptr,
                        int route_width = 4) {
+  configure_graph_view(graph);
   cleardevice();
   draw_edges(graph, highlight);
   if (!route_path.empty())
@@ -385,6 +425,7 @@ void draw_graph_layers(const Graph& graph, const GraphHighlight& highlight,
 }
 
 bool wait_step() {
+  if (gfx_window_closed()) return false;
   if (hidden_mode()) return true;
   while (true) {
     const int key = getch();
@@ -394,8 +435,13 @@ bool wait_step() {
 }
 
 vector<int> matrix_vertices(const PlanTrace& trace) {
-  if (!trace.permutations.empty()) return trace.permutations.front().order;
-  return trace.sources;
+  vector<int> vertices = trace.sources;
+  if (!trace.permutations.empty() && !trace.permutations.front().order.empty()) {
+    const int target = trace.permutations.front().order.back();
+    if (find(vertices.begin(), vertices.end(), target) == vertices.end())
+      vertices.push_back(target);
+  }
+  return vertices;
 }
 
 long long matrix_distance(const PlanTrace& trace, int from, int to) {
@@ -437,7 +483,9 @@ vector<int> stitched_route(const PlanTrace& trace, const vector<int>& order) {
   return path;
 }
 
-string permutation_sum(const PlanTrace& trace, const PermutationEval& item) {
+string permutation_sum(const Graph& graph, const PlanTrace& trace,
+                       const PermutationEval& item) {
+  configure_graph_view(graph);
   if (item.cost >= INF) return "không có đường";
   string result = "(";
   for (size_t i = 1; i < item.order.size(); ++i) {
@@ -445,7 +493,9 @@ string permutation_sum(const PlanTrace& trace, const PermutationEval& item) {
     result += short_cost(matrix_distance(trace, item.order[i - 1],
                                          item.order[i]));
   }
-  return result + ") × 1.000 = " + format_vnd(item.cost) + " đồng";
+  result += ")";
+  if (costs_in_thousands) result += " × 1.000";
+  return result + " = " + format_vnd(item.cost) + " đồng";
 }
 
 void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
@@ -469,7 +519,7 @@ void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
   for (size_t i = page * items_per_page; i < end; ++i) {
     const PermutationEval& item = trace.permutations[i];
     const bool winner = item.order == best;
-    const string sum = winner ? permutation_sum(trace, item) : "";
+    const string sum = winner ? permutation_sum(graph, trace, item) : "";
     const bool wrap_sum = winner &&
         textwidth(const_cast<char*>(sum.c_str())) > WINDOW_WIDTH - PANEL_LEFT - 30;
     if (winner) {
@@ -543,7 +593,7 @@ void draw_route_panel(const Graph& graph, const Itinerary& itinerary,
   text_at(PANEL_LEFT + 18, y, "Số cạnh: " +
       to_string(itinerary.path.empty() ? 0 : itinerary.path.size() - 1));
   y += 22;
-  text_at(PANEL_LEFT + 18, y, "Đơn vị trên cạnh: nghìn đồng");
+  text_at(PANEL_LEFT + 18, y, "Đơn vị trên cạnh: " + edge_unit());
   setcolor(COLOR(180, 35, 35));
   settextstyle(DEFAULT_FONT, 0, 2);
   text_at(PANEL_LEFT + 18, min(y + 34, 640),
@@ -613,7 +663,8 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
   rectangle(PANEL_LEFT + 7, y, WINDOW_WIDTH - 8, y + 19);
   setcolor(COLOR(25, 55, 95));
   text_at(PANEL_LEFT + 12, y + 3, "Đỉnh");
-  text_at(PANEL_LEFT + 75, y + 3, "dist (nghìn đ)");
+  text_at(PANEL_LEFT + 75, y + 3,
+          costs_in_thousands ? "dist (nghìn đ)" : "dist (đồng)");
   text_at(PANEL_LEFT + 236, y + 3, "prev");
   y += 20;
 
@@ -660,7 +711,8 @@ int picked_node(const Graph& graph, int x, int y) {
 }
 
 void draw_selection(const Graph& graph, int source, int target,
-                    const vector<int>& via, const string& message) {
+                     const vector<int>& via, const string& message) {
+  clearmouseclick(WM_LBUTTONDOWN);
   draw_graph_layers(graph, {}, LegendMode::none);
   for (const int vertex : via) {
     setcolor(COLOR(255, 135, 0));
@@ -723,11 +775,12 @@ void draw_graph(const Graph& graph, const GraphHighlight& highlight) {
   draw_graph_layers(graph, highlight, legend);
   draw_panel_frame("Thông tin");
   setcolor(COLOR(65, 70, 80));
-  text_at(PANEL_LEFT + 18, 58, "Đơn vị trên cạnh: nghìn đồng");
+  text_at(PANEL_LEFT + 18, 58, "Đơn vị trên cạnh: " + edge_unit());
 }
 
 bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
                       int source) {
+  configure_graph_view(graph);
   vector<bool> settled(graph.nodes.size(), false);
   vector<long long> previous(graph.nodes.size(), INF);
   if (source >= 0 && static_cast<size_t>(source) < previous.size())
@@ -740,13 +793,19 @@ bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
                       LegendMode::dijkstra);
     draw_dijkstra_panel(graph, run, step_index, previous, false);
     previous = step.dist;
-    if (!wait_step()) return false;
+    if (!wait_step()) {
+      clearmouseclick(WM_LBUTTONDOWN);
+      return false;
+    }
   }
+  clearmouseclick(WM_LBUTTONDOWN);
   return true;
 }
 
 bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
   open_graphics();
+  configure_graph_view(graph);
+  if (gfx_window_closed()) return false;
   cleardevice();
   const vector<int> vertices = matrix_vertices(trace);
   const size_t count = vertices.size();
@@ -755,7 +814,7 @@ bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
   text_at(42, 28, "Bảng 2 - Ma trận khoảng cách");
   reset_text();
   setcolor(COLOR(70, 75, 85));
-  text_at(44, 59, "Đơn vị: nghìn đồng");
+  text_at(44, 59, "Đơn vị: " + edge_unit());
   const int left = 80;
   const int top = 105;
   const int cell_width = min(120, 900 / static_cast<int>(max<size_t>(1, count + 1)));
@@ -805,7 +864,9 @@ bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
   }
   setcolor(DARKGRAY);
   text_at(42, 680, "Space/Enter: tiếp   Esc: bỏ qua");
-  return hidden_mode() || wait_step();
+  const bool result = hidden_mode() ? !gfx_window_closed() : wait_step();
+  clearmouseclick(WM_LBUTTONDOWN);
+  return result;
 }
 
 bool show_permutations(const Graph& graph, const PlanTrace& trace,
@@ -814,9 +875,17 @@ bool show_permutations(const Graph& graph, const PlanTrace& trace,
   const size_t pages = max<size_t>(1, (trace.permutations.size() +
                                        items_per_page - 1) / items_per_page);
   for (size_t page = 0; page < pages; ++page) {
+    if (gfx_window_closed()) {
+      clearmouseclick(WM_LBUTTONDOWN);
+      return false;
+    }
     draw_permutation_page(graph, trace, best, page);
-    if (!wait_step()) return false;
+    if (!wait_step()) {
+      clearmouseclick(WM_LBUTTONDOWN);
+      return false;
+    }
   }
+  clearmouseclick(WM_LBUTTONDOWN);
   return true;
 }
 
@@ -827,13 +896,27 @@ bool animate_route(const Graph& graph, const Itinerary& itinerary) {
   if (leg_ends.empty()) leg_ends.push_back(edges);
   const size_t first = hidden_mode() ? leg_ends.size() - 1 : 0;
   for (size_t shown = first; shown < leg_ends.size(); ++shown) {
+    if (gfx_window_closed()) {
+      clearmouseclick(WM_LBUTTONDOWN);
+      return false;
+    }
     draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
                       leg_ends[shown], &itinerary);
     draw_route_panel(graph, itinerary, leg_costs);
     if (hidden_mode()) break;
-    if (shown + 1 < leg_ends.size()) delay(450);
+    if (shown + 1 < leg_ends.size()) {
+      for (int elapsed = 0; elapsed < 450; elapsed += 15) {
+        if (gfx_window_closed()) {
+          clearmouseclick(WM_LBUTTONDOWN);
+          return false;
+        }
+        delay(15);
+      }
+    }
   }
-  return hidden_mode() || wait_step();
+  const bool result = hidden_mode() ? !gfx_window_closed() : wait_step();
+  clearmouseclick(WM_LBUTTONDOWN);
+  return result;
 }
 
 void draw_snapshot(const Graph& graph, const Itinerary& itinerary,
@@ -943,6 +1026,8 @@ void select_route_in_window(const Graph& graph) {
 
 void save_graphics(const string& filename) {
   writeimagefile(filename.c_str());
+  if (!gfx_last_write_ok())
+    throw runtime_error("không ghi được tệp ảnh " + filename);
 }
 
 }  // namespace route

@@ -23,7 +23,7 @@ struct DijkstraResult {
   vector<DijkstraStep> steps;
 };
 
-DijkstraResult dijkstra(const Graph& g, int source);
+DijkstraResult dijkstra(const Graph& g, int source, bool record_steps = false);
 vector<int> trace_path(const vector<int>& prev, int source,
                             int target);
 
