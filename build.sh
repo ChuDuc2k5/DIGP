@@ -18,3 +18,7 @@ for source in src/*.cpp; do
   fi
 done
 g++ "${flags[@]}" "${test_sources[@]}" tests/*.cpp -o build/tests
+
+compiler_flags="${flags[*]}"
+g++ "${flags[@]}" "-DDIGP_BENCH_FLAGS=\"$compiler_flags\"" \
+  "${test_sources[@]}" bench/bench.cpp -o build/bench

@@ -15,6 +15,15 @@ jobs:
         run: bash build.sh
       - name: Run tests
         run: ./build/tests
+      - name: Run benchmark
+        run: ./build/bench --csv build/bench_linux.csv | tee build/bench_linux.md
+      - name: Upload benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-linux
+          path: |
+            build/bench_*.csv
+            build/bench_*.md
       - name: Check console CLI
         run: |
           ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --trace | grep -q "43.000"
@@ -41,6 +50,18 @@ jobs:
         run: build.bat
       - name: Run tests
         run: build\tests.exe
+      - name: Run benchmark
+        shell: pwsh
+        run: |
+          ./build/bench.exe --csv build/bench_windows.csv | Tee-Object -FilePath build/bench_windows.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-windows
+          path: |
+            build/bench_*.csv
+            build/bench_*.md
       - name: Check console CLI
         shell: pwsh
         run: |
