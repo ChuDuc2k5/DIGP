@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show compiler version
+        run: g++ --version
+      - name: Build
+        run: bash build.sh
+      - name: Run tests
+        run: ./build/tests
+      - name: Run usage smoke test
+        run: ./build/route
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: build.bat
+      - name: Run tests
+        run: build\tests.exe

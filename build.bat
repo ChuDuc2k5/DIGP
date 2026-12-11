@@ -1,6 +1,15 @@
 @echo off
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 if not exist build mkdir build
-g++ -std=c++17 -O2 -Wall -Wextra -pedantic -Iinclude src\*.cpp -o build\route.exe
-if errorlevel 1 exit /b %errorlevel%
+set "FLAGS=-std=c++17 -O2 -Wall -Wextra -pedantic -Iinclude -Itests"
+
+g++ %FLAGS% src\*.cpp -o build\route.exe
+if errorlevel 1 exit /b 1
+
+set "TEST_SOURCES="
+for %%F in (src\*.cpp) do (
+  if /I not "%%~nxF"=="main.cpp" set "TEST_SOURCES=!TEST_SOURCES! "%%F""
+)
+g++ %FLAGS% !TEST_SOURCES! tests\*.cpp -o build\tests.exe
+if errorlevel 1 exit /b 1
