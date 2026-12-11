@@ -48,6 +48,8 @@ struct State {
   int visual_page = 0;
   bool double_buffered = false;
   bool allow_close = true;
+  bool hidden = false;
+  bool shown = false;
   bool ready = false;
   bool closed = true;
   bool last_write_ok = false;
@@ -140,6 +142,7 @@ void create_surfaces() {
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
                              LPARAM lparam) {
+  if (message == WM_ERASEBKGND) return 1;
   if (message == WM_PAINT) {
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(window, &paint);
@@ -217,13 +220,16 @@ void window_main(string title, int left, int top, bool hidden) {
     lock_guard<mutex> guard(state.lock);
     state.window = window;
     create_surfaces();
+    state.shown = !hidden && !state.double_buffered;
     state.ready = true;
     state.closed = window == nullptr;
   }
   state.condition.notify_all();
   if (window == nullptr) return;
-  ShowWindow(window, hidden ? SW_HIDE : SW_SHOW);
-  UpdateWindow(window);
+  if (!hidden && !state.double_buffered) {
+    ShowWindow(window, SW_SHOW);
+    UpdateWindow(window);
+  }
   MSG message{};
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     TranslateMessage(&message);
@@ -263,9 +269,11 @@ void initwindow(int w, int h, const char* title, int left, int top, bool dbflag,
     state.height = max(1, h);
     state.double_buffered = dbflag;
     state.allow_close = closeflag;
+    state.hidden = false;
+    state.shown = false;
     state.ready = false;
     state.closed = false;
-    state.active_page = 0;
+    state.active_page = dbflag ? 1 : 0;
     state.visual_page = 0;
     state.left_clicks.clear();
     state.mouse_position = {-1, -1};
@@ -273,6 +281,10 @@ void initwindow(int w, int h, const char* title, int left, int top, bool dbflag,
   }
   const char* hidden_value = getenv("DIGP_GFX_HIDDEN");
   const bool hidden = hidden_value != nullptr && string(hidden_value) == "1";
+  {
+    lock_guard<mutex> guard(state.lock);
+    state.hidden = hidden;
+  }
   state.window_thread = thread(window_main, title == nullptr ? "Windows BGI" : title,
                                left, top, hidden);
   unique_lock<mutex> guard(state.lock);
@@ -468,15 +480,37 @@ void setactivepage(int page) {
   state.active_page = max(0, min(1, page));
 }
 void setvisualpage(int page) {
-  lock_guard<mutex> guard(state.lock);
-  state.visual_page = max(0, min(1, page));
-  if (state.window != nullptr) InvalidateRect(state.window, nullptr, FALSE);
+  HWND window = nullptr;
+  bool show = false;
+  {
+    lock_guard<mutex> guard(state.lock);
+    state.visual_page = max(0, min(1, page));
+    window = state.window;
+    if (window != nullptr) InvalidateRect(window, nullptr, FALSE);
+    show = window != nullptr && !state.hidden && !state.shown;
+    if (show) state.shown = true;
+  }
+  if (show) {
+    ShowWindow(window, SW_SHOW);
+    UpdateWindow(window);
+  }
 }
 void swapbuffers() {
-  lock_guard<mutex> guard(state.lock);
-  state.visual_page = state.active_page;
-  state.active_page = 1 - state.active_page;
-  if (state.window != nullptr) InvalidateRect(state.window, nullptr, FALSE);
+  HWND window = nullptr;
+  bool show = false;
+  {
+    lock_guard<mutex> guard(state.lock);
+    state.visual_page = state.active_page;
+    state.active_page = 1 - state.active_page;
+    window = state.window;
+    if (window != nullptr) InvalidateRect(window, nullptr, FALSE);
+    show = window != nullptr && !state.hidden && !state.shown;
+    if (show) state.shown = true;
+  }
+  if (show) {
+    ShowWindow(window, SW_SHOW);
+    UpdateWindow(window);
+  }
 }
 
 void writeimagefile(const char* file, int left, int top, int right, int bottom) {

@@ -20,8 +20,9 @@ struct GraphHighlight {
 
 enum class SnapshotView { route, dijkstra, perm, matrix };
 
-void open_graphics(bool double_buffered = false);
+void open_graphics(bool double_buffered = true);
 void close_graphics();
+void present_graphics();
 void draw_graph(const Graph& graph,
                 const GraphHighlight& highlight = GraphHighlight{});
 void draw_gui_route_map(const Graph& graph,
