@@ -86,6 +86,27 @@ Trên Windows, thay `./build/route` bằng `build\route.exe`. Dùng
 tìm thấy lộ trình, `1` khi không có lộ trình và `2` khi tham số hoặc dữ liệu đầu
 vào không hợp lệ.
 
+## Đồ họa (graphics.h)
+
+Trên Windows, `build.bat` và `build.sh` trong MSYS2/Git Bash biên dịch thêm thư
+viện `gfx/graphics.h` do dự án tự viết. Thư viện cung cấp tập con API WinBGIm
+trên Win32 GDI, vẽ vào bộ đệm ảnh và hỗ trợ chữ UTF-8/Vietnamese mà không cần
+tải dependency. Mục 4 trong trình đơn vẽ đồ thị; mục 5 lần lượt minh họa các
+bước Dijkstra, hoán vị điểm ghé và lộ trình cuối. Trong cửa sổ minh họa, nhấn
+Space hoặc Enter để sang bước và Esc để bỏ qua phần bước hiện tại.
+
+Có thể tạo ảnh BMP không tương tác để dùng trong CI:
+
+```bat
+set DIGP_GFX_HIDDEN=1
+build\route.exe --edges data\dataset.csv --from DA --to BHH --via SG,NB --snapshot build\route.bmp
+```
+
+Mã ứng dụng trong `src/visual.cpp` chỉ gọi các hàm BGI chuẩn. Nếu muốn dùng
+WinBGIm cổ điển trong Dev-C++/Code::Blocks, bỏ `gfx/graphics_gdi.cpp`, trỏ include
+đến `graphics.h` của WinBGIm, định nghĩa `DIGP_GRAPHICS` và liên kết các thư viện
+BGI theo cấu hình IDE đó.
+
 ## Kiểm thử
 
 Từ thư mục gốc của dự án, biên dịch và chạy bộ kiểm thử trên Windows:

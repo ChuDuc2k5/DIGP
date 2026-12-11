@@ -7,6 +7,10 @@
 #include "graph.hpp"
 #include "planner.hpp"
 #include "report.hpp"
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+#include "graphics.h"
+#include "visual.hpp"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -27,6 +31,7 @@ struct Arguments {
   string to;
   vector<string> via;
   bool trace = false;
+  string snapshot;
 };
 
 struct ArgumentError : runtime_error {
@@ -36,7 +41,11 @@ struct ArgumentError : runtime_error {
 void print_usage(ostream& os) {
   os << "Cách dùng:\n"
         "  route --edges TỆP [--nodes TỆP] --from MÃ --to MÃ "
-        "[--via A,B,C] [--trace]\n"
+        "[--via A,B,C] [--trace]"
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+        " [--snapshot TỆP.bmp]"
+#endif
+        "\n"
         "  route --help\n"
         "  route                 Mở chế độ tương tác\n";
 }
@@ -113,6 +122,14 @@ Arguments parse_arguments(int argc, char* argv[]) {
       if (arguments.trace)
         throw ArgumentError("--trace được chỉ định nhiều lần");
       arguments.trace = true;
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+    } else if (option == "--snapshot") {
+      if (!arguments.snapshot.empty())
+        throw ArgumentError("--snapshot được chỉ định nhiều lần");
+      arguments.snapshot = value();
+      if (arguments.snapshot.empty())
+        throw ArgumentError("tên tệp --snapshot không được trống");
+#endif
     } else {
       throw ArgumentError("tùy chọn không hợp lệ: " + option);
     }
@@ -147,19 +164,33 @@ void print_trace(const route::Graph& graph, const route::PlanTrace& trace,
 
 int run_route(const route::Graph& graph, const string& from,
               const string& to, const vector<string>& via_codes,
-              bool show_trace) {
+              bool show_trace, const string& snapshot = "",
+              route::Itinerary* saved_itinerary = nullptr,
+              route::PlanTrace* saved_trace = nullptr) {
   const int source = graph.idOf(from);
   const int target = graph.idOf(to);
   route::PlanTrace trace;
   const optional<route::Itinerary> itinerary = route::plan(
       graph, source, target, resolve_via(graph, via_codes),
-      show_trace ? &trace : nullptr);
+      (show_trace || saved_trace != nullptr) ? &trace : nullptr);
   if (!itinerary) {
     cout << "Không có lộ trình\n";
     return 1;
   }
   if (show_trace) print_trace(graph, trace, itinerary->order);
   route::print_itinerary(cout, graph, *itinerary);
+  if (saved_itinerary != nullptr) *saved_itinerary = *itinerary;
+  if (saved_trace != nullptr) *saved_trace = trace;
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+  if (!snapshot.empty()) {
+    route::open_graphics();
+    route::animate_route(graph, *itinerary);
+    route::save_graphics(snapshot);
+    route::close_graphics();
+  }
+#else
+  (void)snapshot;
+#endif
   return 0;
 }
 
@@ -178,6 +209,10 @@ bool yes_answer(const string& value) {
 int interactive() {
   string edges_file = "data/dataset.csv";
   optional<route::Graph> graph;
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+  optional<route::Itinerary> last_itinerary;
+  route::PlanTrace last_trace;
+#endif
 
   while (true) {
     cout << "\n=== TÌM LỘ TRÌNH ===\n"
@@ -186,6 +221,10 @@ int interactive() {
               << "\n1. Chọn tệp dữ liệu\n"
                  "2. Xem danh sách địa điểm\n"
                  "3. Tìm lộ trình\n"
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+                 "4. Vẽ đồ thị (graphics.h)\n"
+                 "5. Minh họa thuật toán cho lộ trình vừa tìm\n"
+#endif
                  "0. Thoát\n";
     string choice;
     if (!read_line("Lựa chọn: ", choice)) return 0;
@@ -197,6 +236,10 @@ int interactive() {
       if (!read_line("Tệp cạnh [data/dataset.csv]: ", selected)) return 0;
       selected = trim(selected);
       edges_file = selected.empty() ? "data/dataset.csv" : selected;
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+      last_itinerary.reset();
+      last_trace = {};
+#endif
       try {
         graph = route::load_edges_only(edges_file);
         cout << "Đã nạp dữ liệu.\n";
@@ -207,7 +250,11 @@ int interactive() {
       continue;
     }
 
-    if (choice != "2" && choice != "3") {
+    if (choice != "2" && choice != "3"
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+        && choice != "4" && choice != "5"
+#endif
+    ) {
       cout << "Lựa chọn không hợp lệ.\n";
       continue;
     }
@@ -224,6 +271,31 @@ int interactive() {
       route::print_graph_summary(cout, *graph);
       continue;
     }
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+    if (choice == "4") {
+      route::open_graphics();
+      route::draw_graph(*graph);
+      cout << "Nhấn phím bất kỳ để đóng hình.\n";
+      (void)getch();
+      route::close_graphics();
+      continue;
+    }
+    if (choice == "5") {
+      if (!last_itinerary) {
+        cout << "Hãy tìm một lộ trình trước (mục 3).\n";
+        continue;
+      }
+      route::open_graphics();
+      bool show_steps = true;
+      for (size_t i = 0; i < last_trace.runs.size() && show_steps; ++i)
+        show_steps = route::animate_dijkstra(
+            *graph, last_trace.runs[i], last_trace.sources[i]);
+      route::show_permutations(*graph, last_trace, last_itinerary->order);
+      route::animate_route(*graph, *last_itinerary);
+      route::close_graphics();
+      continue;
+    }
+#endif
 
     string from;
     string to;
@@ -235,8 +307,18 @@ int interactive() {
         !read_line("Hiện các bảng từng bước? [c/K]: ", trace))
       return 0;
     try {
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+      route::Itinerary found;
+      route::PlanTrace found_trace;
+      if (run_route(*graph, trim(from), trim(to), split_via(via, true),
+                    yes_answer(trace), "", &found, &found_trace) == 0) {
+        last_itinerary = move(found);
+        last_trace = move(found_trace);
+      }
+#else
       (void)run_route(*graph, trim(from), trim(to), split_via(via, true),
                       yes_answer(trace));
+#endif
     } catch (const route::GraphError& error) {
       cerr << "Lỗi: " << error.what() << '\n';
     } catch (const route::PlanError& error) {
@@ -266,7 +348,7 @@ int main(int argc, char* argv[]) {
             ? route::load_edges_only(arguments.edges)
             : route::load_graph(arguments.nodes, arguments.edges);
     return run_route(graph, arguments.from, arguments.to, arguments.via,
-                     arguments.trace);
+                     arguments.trace, arguments.snapshot);
   } catch (const ArgumentError& error) {
     cerr << "Lỗi: " << error.what() << '\n';
   } catch (const route::GraphError& error) {

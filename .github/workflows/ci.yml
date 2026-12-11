@@ -32,6 +32,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      DIGP_GFX_HIDDEN: 1
     defaults:
       run:
         shell: cmd
@@ -61,3 +63,19 @@ jobs:
           Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
           if ($script:failed) { exit 1 }
           exit 0
+      - name: Create graphics snapshots
+        shell: pwsh
+        run: |
+          & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot build/route.bmp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --snapshot build/fig1.bmp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('build/route.bmp', 'build/fig1.bmp')) {
+            if (-not (Test-Path $file) -or (Get-Item $file).Length -le 100000) {
+              throw "Snapshot missing or too small: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshots
+          path: build/*.bmp
