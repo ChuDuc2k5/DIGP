@@ -13,3 +13,6 @@ for %%F in (src\*.cpp) do (
 )
 g++ %FLAGS% !TEST_SOURCES! tests\*.cpp -o build\tests.exe
 if errorlevel 1 exit /b 1
+
+g++ %FLAGS% !TEST_SOURCES! bench\bench.cpp -o build\bench.exe
+if errorlevel 1 exit /b 1

@@ -107,6 +107,28 @@ thử với thư mục gốc của dự án làm thư mục làm việc để c�
 dữ liệu trong `data/`. GitHub Actions tự động biên dịch và chạy bộ kiểm thử trên
 Linux và Windows sau mỗi lần push, đồng thời kiểm tra mọi pull request.
 
+## Thực nghiệm
+
+Các lệnh biên dịch ở trên cũng tạo chương trình đo hiệu năng tại `build/bench`
+(Linux/Git Bash) hoặc `build\bench.exe` (Windows). Chạy benchmark từ thư mục gốc
+để chương trình đọc được dữ liệu và chỉ định tệp CSV đầu ra:
+
+```sh
+./build/bench --csv build/bench_linux.csv
+```
+
+Trên Windows:
+
+```bat
+build\bench.exe --csv build\bench_windows.csv
+```
+
+Chương trình in bảng Markdown ra màn hình và ghi cùng kết quả vào CSV. Mỗi cấu
+hình được làm nóng 20 lần, sau đó đo 11 batch, mỗi batch 100 lần gọi `plan()`;
+giá trị báo cáo là trung vị của 11 thời gian trung bình theo micro giây. CI chạy
+benchmark trên cả Linux và Windows rồi lưu bảng Markdown cùng CSV dưới dạng
+artifact `benchmark-<os>`.
+
 ## Quy trình nhánh
 
 Mỗi thay đổi được phát triển trên một nhánh `feature/*`. Khi hoàn tất, tạo yêu
