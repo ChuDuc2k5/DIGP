@@ -38,7 +38,29 @@ make
 ```
 
 Chương trình được tạo tại `build/route.exe` trên Windows hoặc `build/route`
-trong Git Bash/Linux.
+trong Git Bash/Linux. Các lệnh trên cũng biên dịch bộ kiểm thử thành
+`build/tests.exe` hoặc `build/tests`.
+
+## Kiểm thử
+
+Từ thư mục gốc của dự án, biên dịch và chạy bộ kiểm thử trên Windows:
+
+```bat
+build.bat
+build\tests.exe
+```
+
+Trong Git Bash hoặc Linux:
+
+```sh
+bash build.sh
+./build/tests
+```
+
+Với Make, có thể chỉ biên dịch bộ kiểm thử bằng `make tests`. Luôn chạy bộ kiểm
+thử với thư mục gốc của dự án làm thư mục làm việc để các bài kiểm thử tìm thấy
+dữ liệu trong `data/`. GitHub Actions tự động biên dịch và chạy bộ kiểm thử trên
+Linux và Windows sau mỗi lần push, đồng thời kiểm tra mọi pull request.
 
 ## Quy trình nhánh
 

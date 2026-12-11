@@ -3,4 +3,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 mkdir -p build
-g++ -std=c++17 -O2 -Wall -Wextra -pedantic -Iinclude src/*.cpp -o build/route
+
+flags=(-std=c++17 -O2 -Wall -Wextra -pedantic -Iinclude -Itests)
+if [[ -n "${CI:-}" ]]; then
+  flags+=(-Werror)
+fi
+
+g++ "${flags[@]}" src/*.cpp -o build/route
+
+test_sources=()
+for source in src/*.cpp; do
+  if [[ "$source" != "src/main.cpp" ]]; then
+    test_sources+=("$source")
+  fi
+done
+g++ "${flags[@]}" "${test_sources[@]}" tests/*.cpp -o build/tests
