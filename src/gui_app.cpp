@@ -542,6 +542,50 @@ void draw_app(const AppState& state, int hover_x, int hover_y) {
   else
     draw_demo_controls(state, hover_x, hover_y);
   draw_toolbar(state.mode, hover_x, hover_y);
+  present_graphics();
+}
+
+int hover_id(const AppState& state, int x, int y) {
+  const vector<ToolbarItem>& items = toolbar_items();
+  for (size_t i = 0; i < items.size(); ++i)
+    if (items[i].bounds.contains(x, y)) return 10 + static_cast<int>(i);
+  if (RESET_BUTTON.contains(x, y)) return 20;
+  if (EXIT_BUTTON.contains(x, y)) return 21;
+
+  if (state.mode == GuiMode::data) {
+    int row_y = 121;
+    for (size_t i = 0; i < state.data_sources.size(); ++i) {
+      if (Rect{PANEL_LEFT + 7, row_y - 4, WINDOW_WIDTH - 9, row_y + 22}
+              .contains(x, y))
+        return 1000 + static_cast<int>(i);
+      row_y += 30;
+    }
+  } else if (state.mode == GuiMode::places) {
+    if (PAGE_PREVIOUS.contains(x, y)) return 30;
+    if (PAGE_NEXT.contains(x, y)) return 31;
+    int row_y = 116;
+    const size_t begin = state.place_page * PLACE_ROWS;
+    const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
+    for (size_t i = begin; i < end; ++i) {
+      if (Rect{PANEL_LEFT + 7, row_y - 3, WINDOW_WIDTH - 9, row_y + 22}
+              .contains(x, y))
+        return 2000 + static_cast<int>(i);
+      row_y += 27;
+    }
+  } else if (state.mode == GuiMode::route) {
+    if (COMPUTE_BUTTON.contains(x, y)) return 40;
+    if (CLEAR_BUTTON.contains(x, y)) return 41;
+  } else if (state.itinerary) {
+    if (PREVIOUS_BUTTON.contains(x, y)) return 50;
+    if (NEXT_BUTTON.contains(x, y)) return 51;
+    if (SKIP_BUTTON.contains(x, y)) return 52;
+  }
+
+  if (state.mode == GuiMode::places || state.mode == GuiMode::route) {
+    const int vertex = pick_node(state.graph, x, y);
+    if (vertex >= 0) return 3000 + vertex;
+  }
+  return -1;
 }
 
 void compute_route(AppState& state) {
@@ -685,7 +729,7 @@ void run_gui(Graph& graph, string& edges_file, string& nodes_file,
   state.mode = launch.mode;
   apply_launch_selection(state, launch);
 
-  open_graphics();
+  open_graphics(true);
   draw_app(state, -1, -1);
   if (!launch.snapshot_file.empty()) {
     save_graphics(launch.snapshot_file);
@@ -696,8 +740,9 @@ void run_gui(Graph& graph, string& edges_file, string& nodes_file,
     return;
   }
 
-  int old_hover_x = -2;
-  int old_hover_y = -2;
+  int old_hover_x = -1;
+  int old_hover_y = -1;
+  int old_hover_id = -1;
   while (!gfx_window_closed()) {
     bool redraw = false;
     if (ismouseclick(WM_LBUTTONDOWN)) {
@@ -724,9 +769,11 @@ void run_gui(Graph& graph, string& edges_file, string& nodes_file,
     }
     const int hover_x = mousex();
     const int hover_y = mousey();
-    if (hover_x != old_hover_x || hover_y != old_hover_y) {
+    const int current_hover_id = hover_id(state, hover_x, hover_y);
+    if (current_hover_id != old_hover_id) {
       old_hover_x = hover_x;
       old_hover_y = hover_y;
+      old_hover_id = current_hover_id;
       redraw = true;
     }
     if (redraw) draw_app(state, old_hover_x, old_hover_y);

@@ -771,6 +771,7 @@ void draw_selection(const Graph& graph, int source, int target,
     setcolor(COLOR(180, 35, 35));
     text_at(PANEL_LEFT + 18, 320, message);
   }
+  present_graphics();
 }
 
 }  // namespace
@@ -789,6 +790,10 @@ void close_graphics() {
   graphics_open = false;
 }
 
+void present_graphics() {
+  swapbuffers();
+}
+
 void draw_graph(const Graph& graph, const GraphHighlight& highlight) {
   open_graphics();
   const LegendMode legend = highlight.dist.empty()
@@ -797,6 +802,7 @@ void draw_graph(const Graph& graph, const GraphHighlight& highlight) {
   draw_panel_frame("Thông tin");
   setcolor(COLOR(65, 70, 80));
   text_at(PANEL_LEFT + 18, 58, "Đơn vị trên cạnh: " + edge_unit());
+  present_graphics();
 }
 
 void draw_gui_route_map(const Graph& graph, const Itinerary* itinerary) {
@@ -824,6 +830,7 @@ bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
     draw_graph_layers(graph, {settled, step.dist, step.prev},
                       LegendMode::dijkstra);
     draw_dijkstra_panel(graph, run, step_index, previous, false);
+    present_graphics();
     previous = step.dist;
     if (!wait_step()) {
       clearmouseclick(WM_LBUTTONDOWN);
@@ -896,6 +903,7 @@ bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
   }
   setcolor(DARKGRAY);
   text_at(42, 680, "Space/Enter: tiếp   Esc: bỏ qua");
+  present_graphics();
   const bool result = hidden_mode() ? !gfx_window_closed() : wait_step();
   clearmouseclick(WM_LBUTTONDOWN);
   return result;
@@ -912,6 +920,7 @@ bool show_permutations(const Graph& graph, const PlanTrace& trace,
       return false;
     }
     draw_permutation_page(graph, trace, best, page);
+    present_graphics();
     if (!wait_step()) {
       clearmouseclick(WM_LBUTTONDOWN);
       return false;
@@ -935,6 +944,7 @@ bool animate_route(const Graph& graph, const Itinerary& itinerary) {
     draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
                       leg_ends[shown], &itinerary);
     draw_route_panel(graph, itinerary, leg_costs);
+    present_graphics();
     if (hidden_mode()) break;
     if (shown + 1 < leg_ends.size()) {
       for (int elapsed = 0; elapsed < 450; elapsed += 15) {
@@ -975,6 +985,7 @@ void draw_snapshot(const Graph& graph, const Itinerary& itinerary,
         previous = run.steps[run.steps.size() - 2].dist;
       draw_dijkstra_panel(graph, run, run.steps.size() - 1, previous, true);
     }
+    present_graphics();
   } else if (view == SnapshotView::perm) {
     constexpr size_t items_per_page = 12;
     size_t winner_index = 0;
@@ -985,6 +996,7 @@ void draw_snapshot(const Graph& graph, const Itinerary& itinerary,
       }
     draw_permutation_page(graph, trace, itinerary.order,
                           winner_index / items_per_page);
+    present_graphics();
   } else {
     (void)show_distance_matrix(graph, trace);
   }
