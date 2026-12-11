@@ -15,8 +15,20 @@ jobs:
         run: bash build.sh
       - name: Run tests
         run: ./build/tests
-      - name: Run usage smoke test
-        run: ./build/route
+      - name: Check console CLI
+        run: |
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --trace | grep -q "43.000"
+          ./build/route --edges data/dataset.csv --from DA --to BHH --via SG,NB | grep -q "76.000"
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_isolated_nodes.csv --from A --to D --via E >/dev/null
+          status=$?
+          set -e
+          test "$status" -eq 1
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from X --to D >/dev/null 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 2
 
   windows:
     runs-on: windows-latest
@@ -29,3 +41,11 @@ jobs:
         run: build.bat
       - name: Run tests
         run: build\tests.exe
+      - name: Check console CLI
+        run: |
+          build\route.exe --edges data\fig1_edges.csv --nodes data\fig1_nodes.csv --from A --to D --via B,C --trace | findstr /L "43.000" || exit /b 1
+          build\route.exe --edges data\dataset.csv --from DA --to BHH --via SG,NB | findstr /L "76.000" || exit /b 1
+          build\route.exe --edges data\fig1_edges.csv --nodes data\fig1_isolated_nodes.csv --from A --to D --via E >nul
+          if %errorlevel% neq 1 exit /b 1
+          build\route.exe --edges data\fig1_edges.csv --nodes data\fig1_nodes.csv --from X --to D >nul 2>&1
+          if %errorlevel% neq 2 exit /b 1
