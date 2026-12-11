@@ -99,10 +99,23 @@ jobs:
             & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot "build/dataset-$view.bmp" --snapshot-view $view
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          & ./build/route.exe --gui-snapshot build/gui-data.bmp --gui-mode data
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-places.bmp --gui-mode places
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-route.bmp --gui-mode route --from DA --to BHH --via SG,NB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-route5.bmp --gui-mode route --from DA --to BHH --via SG,NB,LT,CCL,BQ
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-demo.bmp --gui-mode demo --from DA --to BHH --via SG,NB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $snapshots = @(
             'build/fig1-route.bmp', 'build/fig1-dijkstra.bmp',
             'build/fig1-perm.bmp', 'build/fig1-matrix.bmp',
-            'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp'
+            'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp',
+            'build/gui-data.bmp', 'build/gui-places.bmp',
+            'build/gui-route.bmp', 'build/gui-route5.bmp',
+            'build/gui-demo.bmp'
           )
           foreach ($file in $snapshots) {
             if (-not (Test-Path $file) -or (Get-Item $file).Length -le 100000) {

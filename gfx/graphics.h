@@ -65,6 +65,8 @@ int kbhit();
 bool ismouseclick(int kind);
 void getmouseclick(int kind, int& x, int& y);
 void clearmouseclick(int kind);
+int mousex();
+int mousey();
 void setactivepage(int page);
 void setvisualpage(int page);
 void swapbuffers();

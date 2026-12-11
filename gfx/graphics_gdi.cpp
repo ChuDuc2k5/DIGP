@@ -54,6 +54,7 @@ struct State {
   HWND window = nullptr;
   vector<Surface> surfaces;
   deque<POINT> left_clicks;
+  POINT mouse_position{-1, -1};
   deque<int> keys;
   mutex lock;
   condition_variable condition;
@@ -158,6 +159,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
          static_cast<LONG>(static_cast<short>(HIWORD(lparam)))});
     return 0;
   }
+  if (message == WM_MOUSEMOVE) {
+    lock_guard<mutex> guard(state.lock);
+    state.mouse_position =
+        {static_cast<LONG>(static_cast<short>(LOWORD(lparam))),
+         static_cast<LONG>(static_cast<short>(HIWORD(lparam)))};
+    return 0;
+  }
   if (message == WM_CHAR) {
     lock_guard<mutex> guard(state.lock);
     state.keys.push_back(static_cast<int>(wparam));
@@ -260,6 +268,7 @@ void initwindow(int w, int h, const char* title, int left, int top, bool dbflag,
     state.active_page = 0;
     state.visual_page = 0;
     state.left_clicks.clear();
+    state.mouse_position = {-1, -1};
     state.keys.clear();
   }
   const char* hidden_value = getenv("DIGP_GFX_HIDDEN");
@@ -444,6 +453,14 @@ void clearmouseclick(int kind) {
   if (kind != WM_LBUTTONDOWN) return;
   lock_guard<mutex> guard(state.lock);
   state.left_clicks.clear();
+}
+int mousex() {
+  lock_guard<mutex> guard(state.lock);
+  return state.mouse_position.x;
+}
+int mousey() {
+  lock_guard<mutex> guard(state.lock);
+  return state.mouse_position.y;
 }
 
 void setactivepage(int page) {
