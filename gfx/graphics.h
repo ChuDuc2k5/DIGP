@@ -66,6 +66,9 @@ void settextstyle(int font, int direction, int charsize);
 void settextjustify(int horizontal, int vertical);
 int textwidth(char* text);
 int textheight(char* text);
+// DIGP extensions: restrict subsequent drawing to a logical rectangle.
+void setcliprect(int left, int top, int right, int bottom);
+void clearcliprect();
 void delay(int milliseconds);
 int getch();
 int kbhit();

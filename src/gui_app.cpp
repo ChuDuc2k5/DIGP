@@ -75,14 +75,57 @@ const Rect RESET_BUTTON{839, 10, 932, 45};
 const Rect EXIT_BUTTON{1002, 10, 1084, 45};
 const Rect COMPUTE_BUTTON{796, 573, 938, 610};
 const Rect CLEAR_BUTTON{946, 573, 1074, 610};
-const Rect PREVIOUS_BUTTON{802, 671, 886, 706};
-const Rect NEXT_BUTTON{892, 671, 981, 706};
-const Rect SKIP_BUTTON{987, 671, 1088, 706};
+const Rect PREVIOUS_BUTTON{800, 662, 878, 696};
+const Rect NEXT_BUTTON{884, 662, 972, 696};
+const Rect SKIP_BUTTON{978, 662, 1064, 696};
 const Rect PAGE_PREVIOUS{822, 665, 902, 700};
 const Rect PAGE_NEXT{968, 665, 1048, 700};
 
 void text_at(int x, int y, const string& text) {
   outtextxy(x, y, const_cast<char*>(text.c_str()));
+}
+
+int measured_width(const string& text) {
+  return textwidth(const_cast<char*>(text.c_str()));
+}
+
+int measured_height(const string& text = "Ag") {
+  return textheight(const_cast<char*>(text.c_str()));
+}
+
+void erase_last_utf8(string& text) {
+  if (text.empty()) return;
+  size_t position = text.size() - 1;
+  while (position > 0 &&
+         (static_cast<unsigned char>(text[position]) & 0xc0) == 0x80)
+    --position;
+  text.erase(position);
+}
+
+string ellipsized(string text, int available) {
+  if (measured_width(text) <= available) return text;
+  const string suffix = "…";
+  while (!text.empty() && measured_width(text + suffix) > available)
+    erase_last_utf8(text);
+  return text.empty() && measured_width(suffix) > available ? "" : text + suffix;
+}
+
+void fitted_text(int x, int y, int available, const string& text) {
+  text_at(x, y, ellipsized(text, max(0, available)));
+}
+
+int draw_line(int x, int y, int available, const string& text, int gap = 3) {
+  fitted_text(x, y, available, text);
+  return y + measured_height(text) + gap;
+}
+
+void draw_columns(int left, int right, int y, const string& first,
+                  const string& second) {
+  const int second_width = measured_width(second);
+  fitted_text(left, y, max(0, right - left - second_width - 10), first);
+  settextjustify(RIGHT_TEXT, TOP_TEXT);
+  text_at(right, y, ellipsized(second, right - left));
+  settextjustify(LEFT_TEXT, TOP_TEXT);
 }
 
 void reset_text() {
@@ -127,11 +170,11 @@ void shadow_card(const Rect& bounds, int radius = 12) {
 int draw_chip(int x, int y, const string& label, int fill, int color,
               int outline) {
   reset_text();
-  const int width = textwidth(const_cast<char*>(label.c_str())) + 18;
+  const int width = min(measured_width(label) + 18, WINDOW_WIDTH - 24 - x);
   rounded_fill({x, y, x + width, y + 24}, fill, outline, 12);
   setcolor(color);
   settextjustify(CENTER_TEXT, CENTER_TEXT);
-  text_at(x + width / 2, y + 12, label);
+  text_at(x + width / 2, y + 12, ellipsized(label, width - 14));
   reset_text();
   return width;
 }
@@ -155,6 +198,7 @@ void draw_button(const Rect& bounds, const string& label, bool active,
 }
 
 void draw_toolbar(GuiMode mode, int hover_x, int hover_y) {
+  clearcliprect();
   setfillstyle(SOLID_FILL, CARD);
   bar(0, 0, WINDOW_WIDTH, TOOLBAR_BOTTOM);
   setfillstyle(SOLID_FILL, SHADOW);
@@ -174,9 +218,10 @@ void draw_toolbar(GuiMode mode, int hover_x, int hover_y) {
 
 void draw_panel(const string& title) {
   shadow_card({PANEL_LEFT, 64, WINDOW_WIDTH - 16, WINDOW_HEIGHT - 16});
+  setcliprect(PANEL_LEFT, 64, WINDOW_WIDTH - 16, WINDOW_HEIGHT - 16);
   setcolor(TEXT);
   settextstyle(SEMIBOLD_FONT, 0, 2);
-  text_at(PANEL_LEFT + 16, 76, title);
+  fitted_text(PANEL_LEFT + 16, 76, WINDOW_WIDTH - PANEL_LEFT - 48, title);
   reset_text();
 }
 
@@ -380,8 +425,8 @@ void clear_route(AppState& state) {
 void draw_data_panel(const AppState& state) {
   draw_panel("Dữ liệu");
   setcolor(COLOR(70, 75, 85));
-  text_at(PANEL_LEFT + 16, 108, "Chọn bộ dữ liệu trong data/:");
-  int y = 138;
+  int y = draw_line(PANEL_LEFT + 16, 108, WINDOW_WIDTH - PANEL_LEFT - 48,
+                    "Chọn bộ dữ liệu trong data/:", 10);
   for (const DataSource& source : state.data_sources) {
     const bool active = filesystem::path(source.edges_file).filename() ==
                         filesystem::path(state.edges_file).filename();
@@ -390,18 +435,22 @@ void draw_data_panel(const AppState& state) {
                    PRIMARY_TINT, PRIMARY_TINT, 9);
     }
     setcolor(active ? COLOR(25, 85, 155) : COLOR(55, 65, 80));
-    text_at(PANEL_LEFT + 18, y, (active ? "● " : "  ") + source.name);
-    y += 30;
+    fitted_text(PANEL_LEFT + 18, y, WINDOW_WIDTH - PANEL_LEFT - 58,
+                (active ? "● " : "  ") + source.name);
+    y += max(30, measured_height(source.name) + 8);
   }
   setcolor(COLOR(25, 55, 95));
-  text_at(PANEL_LEFT + 16, 570, "Đang dùng: " + state.edges_file);
-  text_at(PANEL_LEFT + 16, 596,
-          "Số đỉnh: " + to_string(state.graph.nodes.size()));
-  text_at(PANEL_LEFT + 16, 620,
-          "Số cạnh: " + to_string(edge_count(state.graph)));
+  y = 570;
+  y = draw_line(PANEL_LEFT + 16, y, WINDOW_WIDTH - PANEL_LEFT - 48,
+                "Đang dùng: " + state.edges_file, 7);
+  y = draw_line(PANEL_LEFT + 16, y, WINDOW_WIDTH - PANEL_LEFT - 48,
+                "Số đỉnh: " + to_string(state.graph.nodes.size()), 7);
+  y = draw_line(PANEL_LEFT + 16, y, WINDOW_WIDTH - PANEL_LEFT - 48,
+                "Số cạnh: " + to_string(edge_count(state.graph)), 7);
   if (!state.message.empty()) {
     setcolor(COLOR(180, 35, 35));
-    text_at(PANEL_LEFT + 16, 646, state.message);
+    fitted_text(PANEL_LEFT + 16, y, WINDOW_WIDTH - PANEL_LEFT - 48,
+                state.message);
   }
 }
 
@@ -410,12 +459,12 @@ constexpr size_t PLACE_ROWS = 20;
 void draw_places_panel(const AppState& state, int hover_x, int hover_y) {
   draw_panel("Địa điểm");
   setcolor(COLOR(70, 75, 85));
-  text_at(PANEL_LEFT + 16, 108, "Mã / tên");
+  int y = draw_line(PANEL_LEFT + 16, 108, WINDOW_WIDTH - PANEL_LEFT - 48,
+                    "Mã / tên", 5);
   const size_t begin = state.place_page * PLACE_ROWS;
   const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
-  int y = 132;
   for (size_t i = begin; i < end; ++i) {
-    const Rect row{PANEL_LEFT + 7, y - 3, WINDOW_WIDTH - 9, y + 22};
+    const Rect row{PANEL_LEFT + 12, y - 3, WINDOW_WIDTH - 28, y + 22};
     const bool active = static_cast<int>(i) == state.selected_place;
     if (active || row.contains(hover_x, hover_y)) {
       rounded_fill(row, active ? PRIMARY_TINT : COLOR(248, 250, 252),
@@ -428,18 +477,21 @@ void draw_places_panel(const AppState& state, int hover_x, int hover_y) {
     const int code_width = textwidth(const_cast<char*>(node.id.c_str()));
     reset_text();
     setcolor(active ? COLOR(165, 85, 0) : SECONDARY);
-    if (!node.name.empty() && node.name != node.id)
-      text_at(PANEL_LEFT + 20 + code_width, y, node.name);
     const string degree = "bậc " + to_string(state.graph.adj[i].size());
     const int chip_width = textwidth(const_cast<char*>(degree.c_str())) + 16;
-    rounded_fill({WINDOW_WIDTH - 18 - chip_width, y - 3,
-                  WINDOW_WIDTH - 18, y + 20}, COLOR(241, 245, 249),
+    if (!node.name.empty() && node.name != node.id) {
+      const int name_x = PANEL_LEFT + 20 + code_width;
+      fitted_text(name_x, y,
+                  WINDOW_WIDTH - 42 - chip_width - name_x, node.name);
+    }
+    rounded_fill({WINDOW_WIDTH - 34 - chip_width, y - 3,
+                  WINDOW_WIDTH - 34, y + 20}, COLOR(241, 245, 249),
                  COLOR(226, 232, 240), 11);
     setcolor(SECONDARY);
-    fitted_centered_text({WINDOW_WIDTH - 18 - chip_width, y - 3,
-                          WINDOW_WIDTH - 18, y + 20}, degree,
+    fitted_centered_text({WINDOW_WIDTH - 34 - chip_width, y - 3,
+                          WINDOW_WIDTH - 34, y + 20}, degree,
                          DEFAULT_FONT, 1);
-    y += 26;
+    y += max(26, measured_height(node.name) + 7);
   }
   const size_t pages = max<size_t>(1, (state.graph.nodes.size() + PLACE_ROWS - 1) /
                                         PLACE_ROWS);
@@ -487,52 +539,60 @@ string gui_edge_unit(const Graph& graph) {
 void draw_route_panel(const AppState& state, int hover_x, int hover_y) {
   draw_panel("Tìm lộ trình");
   setcolor(SECONDARY);
-  text_at(PANEL_LEFT + 16, 108, "Lựa chọn:");
+  int y = draw_line(PANEL_LEFT + 16, 108, WINDOW_WIDTH - PANEL_LEFT - 48,
+                    "Lựa chọn:", 4);
   int chip_x = PANEL_LEFT + 16;
-  chip_x += draw_chip(chip_x, 127, "Bắt đầu: " + node_name(state, state.source),
-                      COLOR(220, 252, 231), START_GREEN, COLOR(187, 247, 208)) + 6;
-  draw_chip(chip_x, 127, "Đích: " + node_name(state, state.target),
-            COLOR(254, 226, 226), ROUTE_RED, COLOR(254, 202, 202));
+  chip_x += draw_chip(chip_x, y, "Bắt đầu: " + node_name(state, state.source),
+                      COLOR(220, 252, 231), START_GREEN,
+                      COLOR(187, 247, 208)) + 6;
+  const string target_label = "Đích: " + node_name(state, state.target);
+  if (chip_x + measured_width(target_label) + 18 > WINDOW_WIDTH - 24) {
+    chip_x = PANEL_LEFT + 16;
+    y += 29;
+  }
+  draw_chip(chip_x, y, target_label, COLOR(254, 226, 226), ROUTE_RED,
+            COLOR(254, 202, 202));
+  y += 31;
   chip_x = PANEL_LEFT + 16;
   if (state.via.empty()) {
-    draw_chip(chip_x, 158, "Điểm ghé: —", COLOR(255, 251, 235),
+    draw_chip(chip_x, y, "Điểm ghé: —", COLOR(255, 251, 235),
               COLOR(180, 83, 9), COLOR(253, 230, 138));
   } else {
-    int chip_y = 158;
     for (size_t i = 0; i < state.via.size(); ++i) {
       const string label = "Qua: " + node_name(state, state.via[i]);
       const int width = textwidth(const_cast<char*>(label.c_str())) + 18;
       if (chip_x + width > WINDOW_WIDTH - 24) {
         chip_x = PANEL_LEFT + 16;
-        chip_y += 29;
+        y += 29;
       }
-      chip_x += draw_chip(chip_x, chip_y, label, COLOR(255, 251, 235),
+      chip_x += draw_chip(chip_x, y, label, COLOR(255, 251, 235),
                           COLOR(180, 83, 9), COLOR(253, 230, 138)) + 5;
     }
   }
+  y += 24 + 10;
 
   if (state.itinerary) {
     const vector<long long> costs = gui_leg_costs(state);
     setcolor(TEXT);
     settextstyle(SEMIBOLD_FONT, 0, 1);
-    text_at(PANEL_LEFT + 16, 204, "Các chặng:");
+    text_at(PANEL_LEFT + 16, y, "Các chặng:");
+    y += measured_height("Các chặng:") + 5;
     reset_text();
-    int y = 226;
     setcolor(COLOR(55, 65, 80));
     for (size_t i = 1; i < state.itinerary->order.size(); ++i) {
-      text_at(PANEL_LEFT + 20, y,
-              to_string(i) + ". " +
-                  node_name(state, state.itinerary->order[i - 1]) + " → " +
-                  node_name(state, state.itinerary->order[i]) + "  " +
-                  (i - 1 < costs.size() ? format_vnd(costs[i - 1]) : "?") +
-                  " đồng");
-      y += 21;
+      const string leg = to_string(i) + ". " +
+          node_name(state, state.itinerary->order[i - 1]) + " → " +
+          node_name(state, state.itinerary->order[i]);
+      const string cost = (i - 1 < costs.size() ? format_vnd(costs[i - 1]) : "?") +
+          " đồng";
+      draw_columns(PANEL_LEFT + 20, WINDOW_WIDTH - 32, y, leg, cost);
+      y += measured_height(leg) + 3;
     }
 
-    y += 4;
+    y += 7;
     setcolor(COLOR(25, 55, 95));
     text_at(PANEL_LEFT + 16, y, "Dãy đỉnh đầy đủ:");
-    y += 20;
+    y += measured_height("Dãy đỉnh đầy đủ:") + 4;
     setcolor(COLOR(55, 65, 80));
     string line_text;
     for (const int vertex : state.itinerary->path) {
@@ -541,26 +601,29 @@ void draw_route_panel(const AppState& state, int hover_x, int hover_y) {
       const string candidate = line_text + token;
       if (!line_text.empty() &&
           textwidth(const_cast<char*>(candidate.c_str())) >
-              WINDOW_WIDTH - PANEL_LEFT - 38) {
-        text_at(PANEL_LEFT + 20, y, line_text);
-        y += 18;
+              WINDOW_WIDTH - PANEL_LEFT - 52) {
+        fitted_text(PANEL_LEFT + 20, y, WINDOW_WIDTH - PANEL_LEFT - 52,
+                    line_text);
+        y += measured_height(line_text) + 2;
         line_text = node_name(state, vertex);
       } else {
         line_text = candidate;
       }
     }
     if (!line_text.empty()) {
-      text_at(PANEL_LEFT + 20, y, line_text);
-      y += 22;
+      fitted_text(PANEL_LEFT + 20, y, WINDOW_WIDTH - PANEL_LEFT - 52,
+                  line_text);
+      y += measured_height(line_text) + 5;
     }
-    text_at(PANEL_LEFT + 20, y, "Số cạnh: " +
-        to_string(state.itinerary->path.empty()
-                      ? 0 : state.itinerary->path.size() - 1));
-    y += 20;
-    text_at(PANEL_LEFT + 20, y,
-            "Đơn vị trên cạnh: " + gui_edge_unit(state.graph));
-    y += 28;
-    const Rect total_box{PANEL_LEFT + 14, y - 6, WINDOW_WIDTH - 28, y + 38};
+    setcolor(SECONDARY);
+    y = draw_line(PANEL_LEFT + 20, y, WINDOW_WIDTH - PANEL_LEFT - 52,
+                  "Số cạnh: " + to_string(state.itinerary->path.empty()
+                      ? 0 : state.itinerary->path.size() - 1) +
+                  "  ·  đơn vị: " + gui_edge_unit(state.graph), 6);
+    // The total sits right above the action buttons so it can never cover them.
+    const int total_top = max(y, COMPUTE_BUTTON.top - 54);
+    const Rect total_box{PANEL_LEFT + 14, total_top, WINDOW_WIDTH - 28,
+                         min(total_top + 44, COMPUTE_BUTTON.top - 8)};
     rounded_fill(total_box,
                  PRIMARY_TINT, PRIMARY_TINT, 10);
     setcolor(PRIMARY_HOVER);
@@ -571,24 +634,27 @@ void draw_route_panel(const AppState& state, int hover_x, int hover_y) {
     rounded_fill({PANEL_LEFT + 14, 505, WINDOW_WIDTH - 26, 548},
                  COLOR(255, 251, 235), COLOR(253, 230, 138), 9);
     setcolor(COLOR(180, 83, 9));
-    text_at(PANEL_LEFT + 24, 518, state.message);
+    fitted_text(PANEL_LEFT + 24, 518, WINDOW_WIDTH - PANEL_LEFT - 74,
+                state.message);
   }
   draw_button(COMPUTE_BUTTON, "Tính lộ trình", false,
               COMPUTE_BUTTON.contains(hover_x, hover_y));
   draw_button(CLEAR_BUTTON, "Xóa chọn", false,
               CLEAR_BUTTON.contains(hover_x, hover_y));
   setcolor(DARKGRAY);
-  text_at(PANEL_LEFT + 16, 630, "R: đặt lại    Esc: về console");
+  fitted_text(PANEL_LEFT + 16, 630, WINDOW_WIDTH - PANEL_LEFT - 48,
+              "R: đặt lại    Esc: về console");
 }
 
 void draw_demo_controls(const AppState& state, int hover_x, int hover_y) {
   if (!state.itinerary) {
     draw_panel("Minh họa");
     setcolor(COLOR(180, 35, 35));
-    text_at(PANEL_LEFT + 18, 102, "Hãy tìm lộ trình trước");
+    fitted_text(PANEL_LEFT + 18, 102, WINDOW_WIDTH - PANEL_LEFT - 50,
+                "Hãy tìm lộ trình trước");
     return;
   }
-  rounded_fill({PANEL_LEFT + 8, 655, WINDOW_WIDTH - 10, 712}, CARD, DIVIDER, 12);
+  rounded_fill({PANEL_LEFT + 12, 654, WINDOW_WIDTH - 28, 702}, CARD, DIVIDER, 12);
   draw_button(PREVIOUS_BUTTON, "◀ Trước", false,
               PREVIOUS_BUTTON.contains(hover_x, hover_y));
   draw_button(NEXT_BUTTON, "Tiếp ▶", false,
@@ -598,6 +664,7 @@ void draw_demo_controls(const AppState& state, int hover_x, int hover_y) {
 }
 
 void draw_app(const AppState& state, int hover_x, int hover_y) {
+  clearcliprect();
   setbkcolor(BACKGROUND);
   cleardevice();
   if (state.mode == GuiMode::demo && state.itinerary)
@@ -637,7 +704,7 @@ int hover_id(const AppState& state, int x, int y) {
   if (state.mode == GuiMode::data) {
     int row_y = 121;
     for (size_t i = 0; i < state.data_sources.size(); ++i) {
-      if (Rect{PANEL_LEFT + 7, row_y - 4, WINDOW_WIDTH - 9, row_y + 22}
+      if (Rect{PANEL_LEFT + 12, row_y - 4, WINDOW_WIDTH - 28, row_y + 22}
               .contains(x, y))
         return 1000 + static_cast<int>(i);
       row_y += 30;
@@ -649,7 +716,7 @@ int hover_id(const AppState& state, int x, int y) {
     const size_t begin = state.place_page * PLACE_ROWS;
     const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
     for (size_t i = begin; i < end; ++i) {
-      if (Rect{PANEL_LEFT + 7, row_y - 3, WINDOW_WIDTH - 9, row_y + 22}
+      if (Rect{PANEL_LEFT + 12, row_y - 3, WINDOW_WIDTH - 28, row_y + 22}
               .contains(x, y))
         return 2000 + static_cast<int>(i);
       row_y += 26;
@@ -742,7 +809,7 @@ void content_click(AppState& state, int x, int y) {
   if (state.mode == GuiMode::data) {
     int row_y = 121;
     for (const DataSource& source : state.data_sources) {
-      if (Rect{PANEL_LEFT + 7, row_y - 4, WINDOW_WIDTH - 9, row_y + 22}
+      if (Rect{PANEL_LEFT + 12, row_y - 4, WINDOW_WIDTH - 28, row_y + 22}
               .contains(x, y)) {
         load_data_source(state, source);
         return;
@@ -764,7 +831,7 @@ void content_click(AppState& state, int x, int y) {
     const size_t begin = state.place_page * PLACE_ROWS;
     const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
     for (size_t i = begin; i < end; ++i) {
-      if (Rect{PANEL_LEFT + 7, row_y - 3, WINDOW_WIDTH - 9, row_y + 22}
+      if (Rect{PANEL_LEFT + 12, row_y - 3, WINDOW_WIDTH - 28, row_y + 22}
               .contains(x, y)) {
         state.selected_place = static_cast<int>(i);
         return;

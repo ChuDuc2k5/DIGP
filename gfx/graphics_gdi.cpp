@@ -10,6 +10,7 @@ extern "C" int _kbhit(void);
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -41,6 +42,8 @@ struct State {
   bool double_buffered = false, allow_close = true, hidden = false;
   bool shown = false, ready = false, resized = false, closed = true;
   bool last_write_ok = false;
+  bool clip_enabled = false;
+  RectF clip_rect;
   HWND window = nullptr;
   vector<Surface> surfaces;
   deque<POINT> left_clicks;
@@ -90,6 +93,8 @@ void configure(Graphics& graphics) {
   transform_values(scale, offset_x, offset_y);
   graphics.TranslateTransform(offset_x, offset_y);
   graphics.ScaleTransform(scale, scale);
+  if (state.clip_enabled)
+    graphics.SetClip(state.clip_rect, CombineModeReplace);
 }
 Surface& active_surface() {
   return state.surfaces[static_cast<size_t>(state.active_page)];
@@ -232,6 +237,8 @@ void adjust_window_rect_for_dpi(RECT& rect, DWORD style, UINT dpi) {
     AdjustWindowRectEx(&rect, style, FALSE, 0);
 }
 
+float hidden_scale();
+
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
                              LPARAM lparam) {
   if (message == WM_ERASEBKGND) return 1;
@@ -314,8 +321,13 @@ void window_main(string title, int left, int top, bool hidden) {
   window_class.lpszClassName = class_name;
   RegisterClassW(&window_class);
   const UINT dpi = hidden ? 96U : system_dpi();
-  const int client_width = hidden ? state.width : MulDiv(state.width, dpi, 96);
-  const int client_height = hidden ? state.height : MulDiv(state.height, dpi, 96);
+  const float snapshot_scale = hidden ? hidden_scale() : 1.0f;
+  const int client_width = hidden
+      ? max(1, static_cast<int>(lround(state.width * snapshot_scale)))
+      : MulDiv(state.width, dpi, 96);
+  const int client_height = hidden
+      ? max(1, static_cast<int>(lround(state.height * snapshot_scale)))
+      : MulDiv(state.height, dpi, 96);
   RECT rect{0, 0, client_width, client_height};
   adjust_window_rect_for_dpi(rect, WS_OVERLAPPEDWINDOW, dpi);
   const wstring wide_title = utf8(title.c_str());
@@ -343,24 +355,38 @@ void window_main(string title, int left, int top, bool hidden) {
     DispatchMessageW(&message);
   }
 }
-Font make_font() {
+Font make_font(REAL scale = 1.0f) {
   // BGI's integer scale is far too coarse for UI typography.  Keep body copy
   // at 15 px and make the next step a true 20 px heading.
   const REAL size = static_cast<REAL>(state.text_size <= 1
                                           ? 15
                                           : 20 + (state.text_size - 2) * 5);
   const INT style = state.text_font == SEMIBOLD_FONT ? FontStyleBold : FontStyleRegular;
-  return Font(L"Segoe UI", size, style, UnitPixel);
+  return Font(L"Segoe UI", size * scale, style, UnitPixel);
 }
 SizeF measure_text(const char* text) {
   if (state.surfaces.empty()) return SizeF();
   Graphics graphics(active_surface().dc);
-  Font font = make_font();
+  graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+  float scale, offset_x, offset_y;
+  transform_values(scale, offset_x, offset_y);
+  Font font = make_font(scale);
   RectF bounds;
   const wstring value = utf8(text);
+  StringFormat format(StringFormat::GenericTypographic());
+  format.SetFormatFlags(format.GetFormatFlags() | StringFormatFlagsNoWrap);
   graphics.MeasureString(value.c_str(), static_cast<INT>(value.size()), &font,
-                         PointF(0.0f, 0.0f), &bounds);
-  return SizeF(bounds.Width, bounds.Height);
+                         PointF(0.0f, 0.0f), &format, &bounds);
+  return SizeF(bounds.Width / scale, bounds.Height / scale);
+}
+
+float hidden_scale() {
+  const char* value = getenv("DIGP_GFX_SCALE");
+  if (value == nullptr || *value == '\0') return 1.0f;
+  char* end = nullptr;
+  const float scale = strtof(value, &end);
+  return end != value && *end == '\0' && isfinite(scale) && scale > 0.0f
+             ? scale : 1.0f;
 }
 }  // namespace
 
@@ -378,7 +404,7 @@ void initwindow(int w, int h, const char* title, int left, int top, bool dbflag,
     state.client_width = state.width; state.client_height = state.height;
     state.double_buffered = dbflag; state.allow_close = closeflag;
     state.hidden = false; state.shown = false; state.ready = false;
-    state.resized = false; state.closed = false;
+    state.resized = false; state.closed = false; state.clip_enabled = false;
     state.active_page = dbflag ? 1 : 0; state.visual_page = 0;
     state.left_clicks.clear(); state.mouse_position = {-1, -1}; state.keys.clear();
   }
@@ -473,16 +499,16 @@ void outtextxy(int x, int y, char* text) {
   draw_locked([=](Graphics& graphics) {
     const wstring value = utf8(text);
     Font font = make_font(); RectF bounds;
+    StringFormat format(StringFormat::GenericTypographic());
+    format.SetFormatFlags(format.GetFormatFlags() | StringFormatFlagsNoWrap);
     graphics.MeasureString(value.c_str(), static_cast<INT>(value.size()), &font,
-                           PointF(0.0f, 0.0f), &bounds);
+                           PointF(0.0f, 0.0f), &format, &bounds);
     REAL draw_x = static_cast<REAL>(x), draw_y = static_cast<REAL>(y);
     if (state.horizontal == CENTER_TEXT) draw_x -= bounds.Width * 0.5f;
     if (state.horizontal == RIGHT_TEXT) draw_x -= bounds.Width;
     if (state.vertical == CENTER_TEXT) draw_y -= bounds.Height * 0.5f;
     if (state.vertical == BOTTOM_TEXT) draw_y -= bounds.Height;
     SolidBrush brush(gfx_color(state.color));
-    StringFormat format(StringFormat::GenericTypographic());
-    format.SetFormatFlags(format.GetFormatFlags() | StringFormatFlagsNoWrap);
     graphics.DrawString(value.c_str(), static_cast<INT>(value.size()), &font,
                         PointF(draw_x, draw_y), &format, &brush);
   });
@@ -496,11 +522,22 @@ void settextjustify(int horizontal, int vertical) {
 }
 int textwidth(char* text) {
   lock_guard<mutex> guard(state.lock);
-  return static_cast<int>(measure_text(text).Width + 0.5f);
+  return static_cast<int>(ceil(measure_text(text).Width));
 }
 int textheight(char* text) {
   lock_guard<mutex> guard(state.lock);
-  return static_cast<int>(measure_text(text).Height + 0.5f);
+  return static_cast<int>(ceil(measure_text(text).Height));
+}
+void setcliprect(int left, int top, int right, int bottom) {
+  lock_guard<mutex> guard(state.lock);
+  state.clip_enabled = true;
+  state.clip_rect = RectF(static_cast<REAL>(left), static_cast<REAL>(top),
+                         static_cast<REAL>(max(0, right - left)),
+                         static_cast<REAL>(max(0, bottom - top)));
+}
+void clearcliprect() {
+  lock_guard<mutex> guard(state.lock);
+  state.clip_enabled = false;
 }
 void delay(int milliseconds) {
   this_thread::sleep_for(chrono::milliseconds(max(0, milliseconds)));
@@ -563,8 +600,8 @@ void writeimagefile(const char* file, int left, int top, int right, int bottom) 
   if (file == nullptr) file = "output.bmp";
   lock_guard<mutex> guard(state.lock); state.last_write_ok = false;
   if (state.surfaces.empty()) return;
-  const int source_width = state.hidden ? state.width : state.client_width;
-  const int source_height = state.hidden ? state.height : state.client_height;
+  const int source_width = state.client_width;
+  const int source_height = state.client_height;
   left = max(0, left); top = max(0, top); right = min(source_width - 1, right);
   bottom = min(source_height - 1, bottom); if (right < left || bottom < top) return;
   GdiFlush();
