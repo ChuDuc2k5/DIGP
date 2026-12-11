@@ -15,8 +15,20 @@ jobs:
         run: bash build.sh
       - name: Run tests
         run: ./build/tests
-      - name: Run usage smoke test
-        run: ./build/route
+      - name: Check console CLI
+        run: |
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --trace | grep -q "43.000"
+          ./build/route --edges data/dataset.csv --from DA --to BHH --via SG,NB | grep -q "76.000"
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_isolated_nodes.csv --from A --to D --via E >/dev/null
+          status=$?
+          set -e
+          test "$status" -eq 1
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from X --to D >/dev/null 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 2
 
   windows:
     runs-on: windows-latest
@@ -29,3 +41,23 @@ jobs:
         run: build.bat
       - name: Run tests
         run: build\tests.exe
+      - name: Check console CLI
+        shell: pwsh
+        run: |
+          function Run-Case($name, [string[]]$cliArgs, $expectCode, $expectText) {
+            $out = & ./build/route.exe @cliArgs 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            if ($code -ne $expectCode -or ($expectText -and -not $out.Contains($expectText))) {
+              $flat = ($out -replace "`r?`n", ' | ')
+              if ($flat.Length -gt 1500) { $flat = $flat.Substring(0, 1500) }
+              Write-Output "::error title=$name::exit=$code expected=$expectCode output=$flat"
+              $script:failed = $true
+            }
+          }
+          $script:failed = $false
+          Run-Case 'fig1-BC' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','A','--to','D','--via','B,C','--trace') 0 '43.000'
+          Run-Case 'dataset' @('--edges','data/dataset.csv','--from','DA','--to','BHH','--via','SG,NB') 0 '76.000'
+          Run-Case 'isolated' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_isolated_nodes.csv','--from','A','--to','D','--via','E') 1 $null
+          Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
+          if ($script:failed) { exit 1 }
+          exit 0

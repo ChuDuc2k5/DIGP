@@ -16,8 +16,8 @@ Tệp `data/dataset.csv` là bộ dữ liệu chính dạng chỉ-cạnh, gồm 
 
 DIGP là chương trình C++17 tìm hành trình có chi phí thấp nhất trên đồ thị vô
 hướng của các địa điểm du lịch. Người dùng chọn điểm đầu, điểm cuối và tối đa
-5 địa điểm bắt buộc phải đi qua. Phiên bản hiện tại chỉ cung cấp bộ khung dự án;
-thuật toán, CLI hoàn chỉnh và giao diện web sẽ được bổ sung ở các bước sau.
+5 địa điểm bắt buộc phải đi qua. Chương trình có giao diện dòng lệnh không tương
+tác và một trình đơn console bằng tiếng Việt.
 
 ## Cấu trúc thư mục
 
@@ -54,6 +54,31 @@ make
 Chương trình được tạo tại `build/route.exe` trên Windows hoặc `build/route`
 trong Git Bash/Linux. Các lệnh trên cũng biên dịch bộ kiểm thử thành
 `build/tests.exe` hoặc `build/tests`.
+
+## Sử dụng
+
+Không truyền tham số để mở trình đơn tương tác:
+
+```sh
+./build/route
+```
+
+Ở chế độ không tương tác, `--edges` chỉ định tệp cạnh, `--nodes` là tệp địa điểm
+tùy chọn, `--from` và `--to` là hai đầu lộ trình. Các mã sau `--via` được phân
+cách bằng dấu phẩy; thêm `--trace` để in các bảng Dijkstra, ma trận khoảng cách
+và hoán vị điểm ghé.
+
+```sh
+./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv \
+  --from A --to D --via B,C --trace
+
+./build/route --edges data/dataset.csv --from DA --to BHH --via SG,NB
+```
+
+Trên Windows, thay `./build/route` bằng `build\route.exe`. Dùng
+`build\route.exe --help` để xem cú pháp ngắn gọn. Chương trình trả mã `0` khi
+tìm thấy lộ trình, `1` khi không có lộ trình và `2` khi tham số hoặc dữ liệu đầu
+vào không hợp lệ.
 
 ## Kiểm thử
 
