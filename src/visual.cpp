@@ -499,7 +499,8 @@ string permutation_sum(const Graph& graph, const PlanTrace& trace,
 }
 
 void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
-                           const vector<int>& best, size_t page) {
+                           const vector<int>& best, size_t page,
+                           bool gui_layout = false) {
   constexpr size_t items_per_page = 12;
   const size_t page_count = max<size_t>(1, (trace.permutations.size() +
                                             items_per_page - 1) /
@@ -514,7 +515,7 @@ void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
   setcolor(DARKGRAY);
   text_at(PANEL_LEFT + 205, 22,
           to_string(page + 1) + "/" + to_string(page_count));
-  int y = 58;
+  int y = gui_layout ? 98 : 58;
   const size_t end = min(trace.permutations.size(), (page + 1) * items_per_page);
   for (size_t i = page * items_per_page; i < end; ++i) {
     const PermutationEval& item = trace.permutations[i];
@@ -525,7 +526,7 @@ void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
     if (winner) {
       setfillstyle(SOLID_FILL, COLOR(224, 247, 231));
       bar(PANEL_LEFT + 7, y - 3, WINDOW_WIDTH - 8,
-          y + (wrap_sum ? 58 : 43));
+          y + (wrap_sum ? 54 : 39));
     }
     setcolor(winner ? COLOR(20, 135, 65) : COLOR(55, 65, 80));
     string description = winner ? "★ " : "  ";
@@ -547,16 +548,17 @@ void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
         text_at(PANEL_LEFT + 18, y + 33, sum);
       }
     }
-    y += wrap_sum ? 63 : 48;
+    y += gui_layout ? (wrap_sum ? 58 : 43) : (wrap_sum ? 63 : 48);
   }
 }
 
 void draw_route_panel(const Graph& graph, const Itinerary& itinerary,
-                      const vector<long long>& leg_costs) {
+                      const vector<long long>& leg_costs,
+                      int y_offset = 0) {
   draw_panel_frame("Lộ trình tốt nhất");
   reset_text();
   setcolor(COLOR(55, 65, 80));
-  int y = 62;
+  int y = 62 + y_offset;
   for (size_t i = 1; i < itinerary.order.size(); ++i) {
     const int from = itinerary.order[i - 1];
     const int to = itinerary.order[i];
@@ -623,7 +625,7 @@ vector<long long> route_leg_costs(const Graph& graph,
 
 void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
                          size_t step_index, const vector<long long>& previous,
-                         bool final_state) {
+                         bool final_state, int y_offset = 0) {
   if (run.steps.empty() || step_index >= run.steps.size()) return;
   const DijkstraStep& step = run.steps[step_index];
   const string settled_name = step.settled >= 0
@@ -631,14 +633,14 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
   draw_panel_frame(final_state ? "Dijkstra - cuối" : "Dijkstra");
   setcolor(COLOR(25, 55, 95));
   settextstyle(DEFAULT_FONT, 0, 1);
-  text_at(PANEL_LEFT + 12, 54,
+  text_at(PANEL_LEFT + 12, 54 + y_offset,
           "Bước " + to_string(step_index + 1) + "/" +
               to_string(run.steps.size()) + ": chốt " + settled_name);
   reset_text();
 
   setcolor(COLOR(55, 65, 80));
-  text_at(PANEL_LEFT + 12, 78, "Các cập nhật:");
-  int y = 98;
+  text_at(PANEL_LEFT + 12, 78 + y_offset, "Các cập nhật:");
+  int y = 98 + y_offset;
   bool any = false;
   for (size_t i = 0; i < step.dist.size(); ++i) {
     if (i >= previous.size() || step.dist[i] >= previous[i]) continue;
@@ -668,11 +670,16 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
   text_at(PANEL_LEFT + 236, y + 3, "prev");
   y += 20;
 
-  for (size_t order = 0; order < run.steps.size(); ++order) {
+  vector<bool> settled(step.dist.size(), false);
+  size_t settled_order = 0;
+  for (size_t order = 0; order <= step_index && order < run.steps.size();
+       ++order) {
     const int vertex = run.steps[order].settled;
     if (vertex < 0 || static_cast<size_t>(vertex) >= step.dist.size() ||
         step.dist[static_cast<size_t>(vertex)] >= INF)
       continue;
+    settled[static_cast<size_t>(vertex)] = true;
+    ++settled_order;
     if (vertex == step.settled) {
       setfillstyle(SOLID_FILL, COLOR(255, 244, 190));
       bar(PANEL_LEFT + 8, y, WINDOW_WIDTH - 9, y + 16);
@@ -680,11 +687,25 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
     setcolor(vertex == step.settled ? COLOR(145, 85, 0)
                                     : COLOR(55, 65, 80));
     text_at(PANEL_LEFT + 12, y + 1,
-            to_string(order + 1) + ". " +
+            to_string(settled_order) + ". " +
                 graph.nodes[static_cast<size_t>(vertex)].id);
     text_at(PANEL_LEFT + 75, y + 1,
             short_cost(step.dist[static_cast<size_t>(vertex)]));
     const int predecessor = step.prev[static_cast<size_t>(vertex)];
+    text_at(PANEL_LEFT + 236, y + 1,
+            predecessor < 0
+                ? "—" : graph.nodes[static_cast<size_t>(predecessor)].id);
+    y += 17;
+  }
+  for (size_t vertex = 0; vertex < step.dist.size(); ++vertex) {
+    if (settled[vertex] || step.dist[vertex] >= INF) continue;
+    setfillstyle(SOLID_FILL, COLOR(255, 248, 190));
+    bar(PANEL_LEFT + 8, y, WINDOW_WIDTH - 9, y + 16);
+    setcolor(COLOR(145, 105, 0));
+    text_at(PANEL_LEFT + 12, y + 1,
+            graph.nodes[vertex].id + " (biên)");
+    text_at(PANEL_LEFT + 75, y + 1, short_cost(step.dist[vertex]));
+    const int predecessor = step.prev[vertex];
     text_at(PANEL_LEFT + 236, y + 1,
             predecessor < 0
                 ? "—" : graph.nodes[static_cast<size_t>(predecessor)].id);
@@ -776,6 +797,17 @@ void draw_graph(const Graph& graph, const GraphHighlight& highlight) {
   draw_panel_frame("Thông tin");
   setcolor(COLOR(65, 70, 80));
   text_at(PANEL_LEFT + 18, 58, "Đơn vị trên cạnh: " + edge_unit());
+}
+
+void draw_gui_route_map(const Graph& graph, const Itinerary* itinerary) {
+  open_graphics();
+  if (itinerary == nullptr) {
+    draw_graph_layers(graph, {}, LegendMode::none);
+    return;
+  }
+  const size_t edges = itinerary->path.empty() ? 0 : itinerary->path.size() - 1;
+  draw_graph_layers(graph, {}, LegendMode::route, itinerary->path, edges,
+                    itinerary);
 }
 
 bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
@@ -956,6 +988,116 @@ void draw_snapshot(const Graph& graph, const Itinerary& itinerary,
   } else {
     (void)show_distance_matrix(graph, trace);
   }
+}
+
+size_t demo_frame_count(const Itinerary& itinerary, const PlanTrace& trace) {
+  size_t count = 1;  // distance matrix
+  for (const DijkstraResult& run : trace.runs) count += run.steps.size();
+  count += max<size_t>(1, (trace.permutations.size() + 11) / 12);
+  count += max<size_t>(1, itinerary.order.size() > 1
+                              ? itinerary.order.size() - 1 : 1);
+  return count;
+}
+
+void draw_demo_header(size_t frame, size_t count, const string& phase) {
+  setfillstyle(SOLID_FILL, COLOR(245, 248, 252));
+  bar(PANEL_LEFT + 1, 50, WINDOW_WIDTH, 94);
+  setcolor(COLOR(25, 55, 95));
+  text_at(PANEL_LEFT + 16, 54,
+          "Khung " + to_string(frame + 1) + "/" + to_string(count));
+  setcolor(COLOR(55, 65, 80));
+  text_at(PANEL_LEFT + 16, 74, phase);
+}
+
+void draw_demo_frame(const Graph& graph, const Itinerary& itinerary,
+                     const PlanTrace& trace, size_t frame) {
+  open_graphics();
+  const size_t frame_count = demo_frame_count(itinerary, trace);
+  size_t cursor = 0;
+  for (size_t run_index = 0; run_index < trace.runs.size(); ++run_index) {
+    const DijkstraResult& run = trace.runs[run_index];
+    if (frame < cursor + run.steps.size()) {
+      const size_t step_index = frame - cursor;
+      vector<bool> settled(graph.nodes.size(), false);
+      for (size_t i = 0; i <= step_index; ++i) {
+        const int vertex = run.steps[i].settled;
+        if (vertex >= 0) settled[static_cast<size_t>(vertex)] = true;
+      }
+      vector<long long> previous(graph.nodes.size(), INF);
+      if (run_index < trace.sources.size())
+        previous[static_cast<size_t>(trace.sources[run_index])] = 0;
+      if (step_index > 0) previous = run.steps[step_index - 1].dist;
+      const DijkstraStep& step = run.steps[step_index];
+      draw_graph_layers(graph, {settled, step.dist, step.prev},
+                        LegendMode::dijkstra);
+      draw_dijkstra_panel(graph, run, step_index, previous, true, 45);
+      const string source = run_index < trace.sources.size()
+          ? graph.nodes[static_cast<size_t>(trace.sources[run_index])].id : "?";
+      draw_demo_header(frame, frame_count,
+                       "Dijkstra từ " + source + " (" +
+                           to_string(run_index + 1) + "/" +
+                           to_string(trace.runs.size()) + ")");
+      return;
+    }
+    cursor += run.steps.size();
+  }
+
+  if (frame == cursor) {
+    draw_graph_layers(graph, {}, LegendMode::none);
+    draw_panel_frame("Ma trận khoảng cách");
+    const vector<int> vertices = matrix_vertices(trace);
+    const int count = static_cast<int>(vertices.size());
+    const int cell = count == 0 ? 34 : min(38, 268 / (count + 1));
+    const int left = PANEL_LEFT + 10;
+    const int top = 105;
+    for (int row = 0; row <= count; ++row) {
+      for (int column = 0; column <= count; ++column) {
+        const int x = left + column * cell;
+        const int y = top + row * 30;
+        const bool header = row == 0 || column == 0;
+        setfillstyle(SOLID_FILL, header ? COLOR(224, 234, 247) : WHITE);
+        setcolor(COLOR(160, 170, 185));
+        bar(x, y, x + cell, y + 30);
+        rectangle(x, y, x + cell, y + 30);
+        string value;
+        if (row == 0 && column == 0) value = "-";
+        else if (row == 0)
+          value = graph.nodes[static_cast<size_t>(vertices[column - 1])].id;
+        else if (column == 0)
+          value = graph.nodes[static_cast<size_t>(vertices[row - 1])].id;
+        else
+          value = short_cost(matrix_distance(trace, vertices[row - 1],
+                                              vertices[column - 1]));
+        setcolor(header ? COLOR(25, 55, 95) : COLOR(55, 65, 80));
+        settextjustify(CENTER_TEXT, CENTER_TEXT);
+        text_at(x + cell / 2, y + 15, value);
+        reset_text();
+      }
+    }
+    draw_demo_header(frame, frame_count, "Ma trận khoảng cách");
+    return;
+  }
+  ++cursor;
+
+  const size_t permutation_pages =
+      max<size_t>(1, (trace.permutations.size() + 11) / 12);
+  if (frame < cursor + permutation_pages) {
+    draw_permutation_page(graph, trace, itinerary.order, frame - cursor,
+                          true);
+    draw_demo_header(frame, frame_count, "Hoán vị");
+    return;
+  }
+  cursor += permutation_pages;
+
+  vector<size_t> leg_ends;
+  const vector<long long> leg_costs = route_leg_costs(graph, itinerary, &leg_ends);
+  if (leg_ends.empty())
+    leg_ends.push_back(itinerary.path.empty() ? 0 : itinerary.path.size() - 1);
+  const size_t shown = min(frame - cursor, leg_ends.size() - 1);
+  draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
+                    leg_ends[shown], &itinerary);
+  draw_route_panel(graph, itinerary, leg_costs, 45);
+  draw_demo_header(frame, frame_count, "Lộ trình");
 }
 
 void select_route_in_window(const Graph& graph) {

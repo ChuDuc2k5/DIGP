@@ -8,6 +8,7 @@
 #include "planner.hpp"
 #include "report.hpp"
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
+#include "gui_app.hpp"
 #include "graphics.h"
 #include "visual.hpp"
 #endif
@@ -33,6 +34,9 @@ struct Arguments {
   bool trace = false;
   string snapshot;
   string snapshot_view = "route";
+  bool gui = false;
+  string gui_snapshot;
+  string gui_mode = "route";
 };
 
 struct ArgumentError : runtime_error {
@@ -45,6 +49,9 @@ void print_usage(ostream& os) {
         "[--via A,B,C] [--trace]"
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
         " [--snapshot TỆP.bmp] [--snapshot-view route|dijkstra|perm|matrix]"
+        "\n  route --gui [--edges TỆP] [--nodes TỆP]"
+        "\n  route --gui-snapshot TỆP.bmp --gui-mode data|places|route|demo "
+        "[--edges TỆP] [--nodes TỆP] [--from MÃ --to MÃ --via A,B]"
 #endif
         "\n"
         "  route --help\n"
@@ -90,6 +97,8 @@ Arguments parse_arguments(int argc, char* argv[]) {
   bool saw_via = false;
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
   bool saw_snapshot_view = false;
+  bool saw_gui_mode = false;
+  bool saw_gui = false;
 #endif
 
   for (int i = 1; i < argc; ++i) {
@@ -127,6 +136,24 @@ Arguments parse_arguments(int argc, char* argv[]) {
         throw ArgumentError("--trace được chỉ định nhiều lần");
       arguments.trace = true;
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
+    } else if (option == "--gui") {
+      if (saw_gui) throw ArgumentError("--gui được chỉ định nhiều lần");
+      saw_gui = true;
+      arguments.gui = true;
+    } else if (option == "--gui-snapshot") {
+      if (!arguments.gui_snapshot.empty())
+        throw ArgumentError("--gui-snapshot được chỉ định nhiều lần");
+      arguments.gui_snapshot = value();
+      if (arguments.gui_snapshot.empty())
+        throw ArgumentError("tên tệp --gui-snapshot không được trống");
+      arguments.gui = true;
+    } else if (option == "--gui-mode") {
+      if (saw_gui_mode) throw ArgumentError("--gui-mode được chỉ định nhiều lần");
+      saw_gui_mode = true;
+      arguments.gui_mode = value();
+      if (arguments.gui_mode != "data" && arguments.gui_mode != "places" &&
+          arguments.gui_mode != "route" && arguments.gui_mode != "demo")
+        throw ArgumentError("--gui-mode phải là data, places, route hoặc demo");
     } else if (option == "--snapshot") {
       if (!arguments.snapshot.empty())
         throw ArgumentError("--snapshot được chỉ định nhiều lần");
@@ -147,6 +174,21 @@ Arguments parse_arguments(int argc, char* argv[]) {
     } else {
       throw ArgumentError("tùy chọn không hợp lệ: " + option);
     }
+  }
+  if (arguments.gui) {
+    if (!saw_edges) arguments.edges = "data/dataset.csv";
+    if (arguments.edges.empty()) throw ArgumentError("tên tệp không được trống");
+    if (saw_nodes && !saw_edges)
+      throw ArgumentError("--nodes cần đi cùng --edges trong chế độ GUI");
+    if (saw_from != saw_to)
+      throw ArgumentError("--from và --to phải được dùng cùng nhau");
+    if (saw_via && !saw_from)
+      throw ArgumentError("--via cần đi cùng --from và --to");
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+    if (saw_gui_mode && arguments.gui_snapshot.empty())
+      throw ArgumentError("--gui-mode cần đi cùng --gui-snapshot");
+#endif
+    return arguments;
   }
   if (!saw_edges || !saw_from || !saw_to)
     throw ArgumentError("cần có --edges, --from và --to");
@@ -237,6 +279,7 @@ bool yes_answer(const string& value) {
 
 int interactive() {
   string edges_file = "data/dataset.csv";
+  string nodes_file;
   optional<route::Graph> graph;
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
   optional<route::Itinerary> last_itinerary;
@@ -251,7 +294,7 @@ int interactive() {
                  "2. Xem danh sách địa điểm\n"
                  "3. Tìm lộ trình\n"
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
-                 "4. Vẽ đồ thị (graphics.h)\n"
+                 "4. Mở giao diện đồ họa (chọn mọi chức năng bằng chuột)\n"
                  "5. Minh họa thuật toán cho lộ trình vừa tìm\n"
 #endif
                  "0. Thoát\n";
@@ -265,6 +308,7 @@ int interactive() {
       if (!read_line("Tệp cạnh [data/dataset.csv]: ", selected)) return 0;
       selected = trim(selected);
       edges_file = selected.empty() ? "data/dataset.csv" : selected;
+      nodes_file.clear();
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
       last_itinerary.reset();
       last_trace = {};
@@ -302,9 +346,9 @@ int interactive() {
     }
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
     if (choice == "4") {
-      route::open_graphics();
-      route::select_route_in_window(*graph);
-      route::close_graphics();
+      route::run_gui(*graph, edges_file, nodes_file);
+      last_itinerary.reset();
+      last_trace = {};
       continue;
     }
     if (choice == "5") {
@@ -375,10 +419,26 @@ int main(int argc, char* argv[]) {
         return 0;
       }
     const Arguments arguments = parse_arguments(argc, argv);
-    const route::Graph graph =
+    route::Graph graph =
         arguments.nodes.empty()
             ? route::load_edges_only(arguments.edges)
             : route::load_graph(arguments.nodes, arguments.edges);
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+    if (arguments.gui) {
+      route::GuiLaunch launch;
+      if (arguments.gui_mode == "data") launch.mode = route::GuiMode::data;
+      else if (arguments.gui_mode == "places") launch.mode = route::GuiMode::places;
+      else if (arguments.gui_mode == "demo") launch.mode = route::GuiMode::demo;
+      launch.snapshot_file = arguments.gui_snapshot;
+      launch.from = arguments.from;
+      launch.to = arguments.to;
+      launch.via = arguments.via;
+      string edges = arguments.edges;
+      string nodes = arguments.nodes;
+      route::run_gui(graph, edges, nodes, launch);
+      return 0;
+    }
+#endif
     return run_route(graph, arguments.from, arguments.to, arguments.via,
                      arguments.trace, arguments.snapshot,
                      arguments.snapshot_view);
