@@ -107,6 +107,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build/route.exe --gui-snapshot build/gui-route5.bmp --gui-mode route --from DA --to BHH --via SG,NB,LT,CCL,BQ
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DIGP_GFX_SCALE = '1.5'
+          & ./build/route.exe --gui-snapshot build/gui-route5-scale150.bmp --gui-mode route --from DA --to BHH --via SG,NB,LT,CCL,BQ
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:DIGP_GFX_SCALE
+          $bytes = [System.IO.File]::ReadAllBytes('build/gui-route5-scale150.bmp')
+          $width = [BitConverter]::ToInt32($bytes, 18)
+          $height = [Math]::Abs([BitConverter]::ToInt32($bytes, 22))
+          if ($width -ne 1650 -or $height -ne 1080) {
+            throw "High-DPI snapshot has ${width}x${height}, expected 1650x1080"
+          }
           & ./build/route.exe --gui-snapshot build/gui-demo.bmp --gui-mode demo --from DA --to BHH --via SG,NB
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $snapshots = @(
@@ -115,6 +125,7 @@ jobs:
             'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp',
             'build/gui-data.bmp', 'build/gui-places.bmp',
             'build/gui-route.bmp', 'build/gui-route5.bmp',
+            'build/gui-route5-scale150.bmp',
             'build/gui-demo.bmp'
           )
           foreach ($file in $snapshots) {

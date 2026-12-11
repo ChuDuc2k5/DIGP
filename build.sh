@@ -13,7 +13,7 @@ case "$(uname -s)" in
   MINGW*|MSYS*)
     platform_link_flags=(-static-libgcc -static-libstdc++)
     g++ "${flags[@]}" -Igfx -DDIGP_GRAPHICS src/*.cpp \
-      gfx/graphics_gdi.cpp -o build/route.exe -lgdi32 -luser32 \
+      gfx/graphics_gdi.cpp -o build/route.exe -lgdiplus -lgdi32 -luser32 \
       "${platform_link_flags[@]}"
     ;;
   *)

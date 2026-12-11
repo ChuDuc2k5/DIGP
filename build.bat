@@ -6,7 +6,7 @@ if not exist build mkdir build
 set "FLAGS=-std=c++17 -O2 -Wall -Wextra -pedantic -Iinclude -Itests"
 if defined CI set "FLAGS=%FLAGS% -Werror"
 
-g++ %FLAGS% -Igfx -DDIGP_GRAPHICS src\*.cpp gfx\graphics_gdi.cpp -o build\route.exe -lgdi32 -luser32 -static-libgcc -static-libstdc++
+g++ %FLAGS% -Igfx -DDIGP_GRAPHICS src\*.cpp gfx\graphics_gdi.cpp -o build\route.exe -lgdiplus -lgdi32 -luser32 -static-libgcc -static-libstdc++
 if errorlevel 1 exit /b 1
 
 set "TEST_SOURCES="
