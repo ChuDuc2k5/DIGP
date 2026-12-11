@@ -15,6 +15,7 @@ extern "C" int _kbhit(void);
 #include <cstdlib>
 #include <deque>
 #include <fstream>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -49,6 +50,7 @@ struct State {
   bool allow_close = true;
   bool ready = false;
   bool closed = true;
+  bool last_write_ok = false;
   HWND window = nullptr;
   vector<Surface> surfaces;
   deque<POINT> left_clicks;
@@ -400,22 +402,24 @@ void delay(int milliseconds) {
   this_thread::sleep_for(chrono::milliseconds(max(0, milliseconds)));
 }
 int kbhit() {
-  if (_kbhit()) return 1;
-  lock_guard<mutex> guard(state.lock);
-  return state.keys.empty() ? 0 : 1;
+  {
+    lock_guard<mutex> guard(state.lock);
+    if (state.closed || !state.keys.empty()) return 1;
+  }
+  return _kbhit() ? 1 : 0;
 }
 int getch() {
   while (true) {
-    if (_kbhit()) return _getch();
     {
       lock_guard<mutex> guard(state.lock);
+      if (state.closed) return 27;
       if (!state.keys.empty()) {
         const int key = state.keys.front();
         state.keys.pop_front();
         return key;
       }
-      if (state.closed) return 27;
     }
+    if (_kbhit()) return _getch();
     this_thread::sleep_for(chrono::milliseconds(10));
   }
 }
@@ -461,12 +465,14 @@ void swapbuffers() {
 void writeimagefile(const char* file, int left, int top, int right, int bottom) {
   if (file == nullptr) file = "output.bmp";
   lock_guard<mutex> guard(state.lock);
+  state.last_write_ok = false;
   if (state.surfaces.empty()) return;
   left = max(0, left);
   top = max(0, top);
   right = min(state.width - 1, right);
   bottom = min(state.height - 1, bottom);
   if (right < left || bottom < top) return;
+  GdiFlush();
   const int width = right - left + 1;
   const int height = bottom - top + 1;
   const int stride = (width * 3 + 3) & ~3;
@@ -483,7 +489,8 @@ void writeimagefile(const char* file, int left, int top, int right, int bottom) 
   info.biBitCount = 24;
   info.biCompression = BI_RGB;
   info.biSizeImage = image_size;
-  ofstream output(file, ios::binary);
+  ofstream output(filesystem::u8path(file), ios::binary);
+  if (!output) return;
   output.write(reinterpret_cast<const char*>(&file_header), sizeof(file_header));
   output.write(reinterpret_cast<const char*>(&info), sizeof(info));
   vector<unsigned char> row(static_cast<size_t>(stride));
@@ -501,5 +508,18 @@ void writeimagefile(const char* file, int left, int top, int right, int bottom) 
           static_cast<unsigned char>(pixel >> 16);
     }
     output.write(reinterpret_cast<const char*>(row.data()), stride);
+    if (!output) return;
   }
+  output.close();
+  state.last_write_ok = static_cast<bool>(output);
+}
+
+bool gfx_last_write_ok() {
+  lock_guard<mutex> guard(state.lock);
+  return state.last_write_ok;
+}
+
+bool gfx_window_closed() {
+  lock_guard<mutex> guard(state.lock);
+  return state.closed;
 }

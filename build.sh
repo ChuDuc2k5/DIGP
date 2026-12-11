@@ -11,11 +11,13 @@ fi
 
 case "$(uname -s)" in
   MINGW*|MSYS*)
+    platform_link_flags=(-static-libgcc -static-libstdc++)
     g++ "${flags[@]}" -Igfx -DDIGP_GRAPHICS src/*.cpp \
       gfx/graphics_gdi.cpp -o build/route.exe -lgdi32 -luser32 \
-      -static-libgcc -static-libstdc++
+      "${platform_link_flags[@]}"
     ;;
   *)
+    platform_link_flags=()
     g++ "${flags[@]}" src/*.cpp -o build/route
     ;;
 esac
@@ -26,8 +28,10 @@ for source in src/*.cpp; do
     test_sources+=("$source")
   fi
 done
-g++ "${flags[@]}" "${test_sources[@]}" tests/*.cpp -o build/tests
+g++ "${flags[@]}" "${test_sources[@]}" tests/*.cpp -o build/tests \
+  "${platform_link_flags[@]}"
 
 compiler_flags="${flags[*]}"
 g++ "${flags[@]}" "-DDIGP_BENCH_FLAGS=\"$compiler_flags\"" \
-  "${test_sources[@]}" bench/bench.cpp -o build/bench
+  "${test_sources[@]}" bench/bench.cpp -o build/bench \
+  "${platform_link_flags[@]}"

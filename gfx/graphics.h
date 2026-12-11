@@ -70,3 +70,5 @@ void setvisualpage(int page);
 void swapbuffers();
 void writeimagefile(const char* file = NULL, int left = 0, int top = 0,
                     int right = INT_MAX, int bottom = INT_MAX);
+bool gfx_last_write_ok();
+bool gfx_window_closed();

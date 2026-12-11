@@ -29,7 +29,7 @@ long long edge_weight(const route::Graph& graph, int u, int v) {
 }  // namespace
 
 TEST_CASE("Dijkstra reproduces Figure 1 from A with snapshots") {
-  const route::DijkstraResult result = route::dijkstra(figure_one(), 0);
+  const route::DijkstraResult result = route::dijkstra(figure_one(), 0, true);
 
   CHECK(result.dist ==
         vector<long long>({0, 24000, 15000, 37000}));
@@ -64,6 +64,20 @@ TEST_CASE("Dijkstra produces the Figure 1 distance matrix") {
     CHECK(route::dijkstra(graph, source).dist ==
           expected[static_cast<size_t>(source)]);
   }
+}
+
+TEST_CASE("Dijkstra omits snapshots unless requested") {
+  const route::DijkstraResult result = route::dijkstra(figure_one(), 0);
+  CHECK(result.steps.empty());
+  CHECK(result.dist == vector<long long>({0, 24000, 15000, 37000}));
+}
+
+TEST_CASE("Dijkstra skips a relaxation that would exceed INF") {
+  route::Graph graph;
+  graph.nodes = {{"A", "A", 0, 0}, {"B", "B", 1, 1}};
+  graph.adj = {{{1, route::INF + 1}}, {{0, route::INF + 1}}};
+  const route::DijkstraResult result = route::dijkstra(graph, 0);
+  CHECK_EQ(result.dist[1], route::INF);
 }
 
 TEST_CASE("Dijkstra leaves an isolated node unreachable") {

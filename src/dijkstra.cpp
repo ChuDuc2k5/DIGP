@@ -10,7 +10,7 @@ using namespace std;
 
 namespace route {
 
-DijkstraResult dijkstra(const Graph& g, int source) {
+DijkstraResult dijkstra(const Graph& g, int source, bool record_steps) {
   const int vertex_count = static_cast<int>(g.nodes.size());
   if (source < 0 || source >= vertex_count) {
     throw out_of_range("Dijkstra source is outside the graph");
@@ -28,19 +28,20 @@ DijkstraResult dijkstra(const Graph& g, int source) {
   queue.push({0, source});
 
   while (!queue.empty()) {
-    const auto [distance, u] = queue.top();
+    const auto [du, u] = queue.top();
     queue.pop();
-    if (distance != result.dist[static_cast<size_t>(u)]) continue;
+    if (du != result.dist[static_cast<size_t>(u)]) continue;
 
     for (const auto& [v, weight] : g.adj[static_cast<size_t>(u)]) {
-      const long long candidate = distance + weight;
+      if (weight > INF - du) continue;
+      const long long candidate = du + weight;
       if (candidate < result.dist[static_cast<size_t>(v)]) {
         result.dist[static_cast<size_t>(v)] = candidate;
         result.prev[static_cast<size_t>(v)] = u;
         queue.push({candidate, v});
       }
     }
-    result.steps.push_back({u, result.dist, result.prev});
+    if (record_steps) result.steps.push_back({u, result.dist, result.prev});
   }
 
   return result;
