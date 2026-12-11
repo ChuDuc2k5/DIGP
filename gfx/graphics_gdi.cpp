@@ -1,7 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <conio.h>
+// Không include <conio.h>: tệp này khai báo getch()/kbhit() kiểu C, xung đột với
+// getch()/kbhit() của graphics.h. Chỉ khai báo hai hàm cần dùng của CRT.
+extern "C" int _getch(void);
+extern "C" int _kbhit(void);
 
 #include "graphics.h"
 
