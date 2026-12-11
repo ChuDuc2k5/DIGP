@@ -1,0 +1,8 @@
+CLAUDE.md
+AGENTS.md
+codex.md
+.claude/
+.codex/
+build/
+*.exe
+*.o
