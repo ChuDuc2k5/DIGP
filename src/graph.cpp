@@ -14,26 +14,28 @@
 #include <utility>
 #include <vector>
 
+using namespace std;
+
 namespace {
 
-using Edge = std::tuple<std::string, std::string, long long>;
+using Edge = tuple<string, string, long long>;
 struct ParsedEdges {
-  std::vector<Edge> edges;
-  std::vector<std::string> node_ids;
+  vector<Edge> edges;
+  vector<string> node_ids;
 };
 enum class CostUnit { vnd, thousands_of_vnd };
 
-std::string at_line(const std::string& filename, std::size_t line,
-                    const std::string& message) {
-  return filename + " dòng " + std::to_string(line) + ": " + message;
+string at_line(const string& filename, size_t line,
+                    const string& message) {
+  return filename + " dòng " + to_string(line) + ": " + message;
 }
 
-std::vector<std::string> split_csv_line(const std::string& line) {
-  std::vector<std::string> fields;
-  std::size_t begin = 0;
+vector<string> split_csv_line(const string& line) {
+  vector<string> fields;
+  size_t begin = 0;
   while (true) {
-    const std::size_t comma = line.find(',', begin);
-    if (comma == std::string::npos) {
+    const size_t comma = line.find(',', begin);
+    if (comma == string::npos) {
       fields.push_back(line.substr(begin));
       return fields;
     }
@@ -42,20 +44,20 @@ std::vector<std::string> split_csv_line(const std::string& line) {
   }
 }
 
-void remove_trailing_cr(std::string& line) {
+void remove_trailing_cr(string& line) {
   if (!line.empty() && line.back() == '\r') line.pop_back();
 }
 
-std::ifstream open_csv(const std::string& filename) {
-  std::ifstream input(filename, std::ios::binary);
+ifstream open_csv(const string& filename) {
+  ifstream input(filename, ios::binary);
   if (!input) throw route::GraphError(filename + ": không mở được tệp");
   return input;
 }
 
-std::vector<std::string> read_header(std::ifstream& input,
-                                     const std::string& filename) {
-  std::string line;
-  if (!std::getline(input, line))
+vector<string> read_header(ifstream& input,
+                                     const string& filename) {
+  string line;
+  if (!getline(input, line))
     throw route::GraphError(at_line(filename, 1, "thiếu dòng tiêu đề"));
   remove_trailing_cr(line);
   if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xef &&
@@ -65,43 +67,43 @@ std::vector<std::string> read_header(std::ifstream& input,
   return split_csv_line(line);
 }
 
-void require_header(std::ifstream& input, const std::string& filename,
-                    const std::vector<std::string>& expected) {
+void require_header(ifstream& input, const string& filename,
+                    const vector<string>& expected) {
   if (read_header(input, filename) != expected)
     throw route::GraphError(at_line(filename, 1, "dòng tiêu đề không hợp lệ"));
 }
 
-double parse_double(const std::string& value, const std::string& filename,
-                    std::size_t line, const char* column) {
+double parse_double(const string& value, const string& filename,
+                    size_t line, const char* column) {
   try {
-    std::size_t parsed = 0;
-    const double result = std::stod(value, &parsed);
-    if (parsed != value.size() || !std::isfinite(result))
+    size_t parsed = 0;
+    const double result = stod(value, &parsed);
+    if (parsed != value.size() || !isfinite(result))
       throw route::GraphError(at_line(
           filename, line,
-          std::string("giá trị ") + column + " không hợp lệ: " + value));
+          string("giá trị ") + column + " không hợp lệ: " + value));
     return result;
   } catch (const route::GraphError&) {
     throw;
-  } catch (const std::exception&) {
+  } catch (const exception&) {
     throw route::GraphError(at_line(
         filename, line,
-        std::string("giá trị ") + column + " không hợp lệ: " + value));
+        string("giá trị ") + column + " không hợp lệ: " + value));
   }
 }
 
-long long parse_cost(const std::string& value, const std::string& filename,
-                     std::size_t line) {
+long long parse_cost(const string& value, const string& filename,
+                     size_t line) {
   if (value.empty())
     throw route::GraphError(at_line(filename, line, "chi phí bị trống"));
   long long cost = 0;
   const char* const begin = value.data();
   const char* const end = begin + value.size();
-  const auto result = std::from_chars(begin, end, cost);
-  if (result.ec == std::errc::result_out_of_range)
+  const auto result = from_chars(begin, end, cost);
+  if (result.ec == errc::result_out_of_range)
     throw route::GraphError(
         at_line(filename, line, "chi phí vượt quá giới hạn: " + value));
-  if (result.ec != std::errc() || result.ptr != end)
+  if (result.ec != errc() || result.ptr != end)
     throw route::GraphError(
         at_line(filename, line, "chi phí không phải số nguyên: " + value));
   if (cost < 0)
@@ -111,33 +113,33 @@ long long parse_cost(const std::string& value, const std::string& filename,
 }
 
 ParsedEdges parse_edges(
-    const std::string& filename,
-    const std::unordered_map<std::string, std::size_t>* known_nodes) {
-  std::ifstream input = open_csv(filename);
-  const std::vector<std::string> header = read_header(input, filename);
+    const string& filename,
+    const unordered_map<string, size_t>* known_nodes) {
+  ifstream input = open_csv(filename);
+  const vector<string> header = read_header(input, filename);
   CostUnit unit;
-  if (header == std::vector<std::string>{"u", "v", "cost_vnd"})
+  if (header == vector<string>{"u", "v", "cost_vnd"})
     unit = CostUnit::vnd;
   else if (header ==
-           std::vector<std::string>{"source", "target", "weight"})
+           vector<string>{"source", "target", "weight"})
     unit = CostUnit::thousands_of_vnd;
   else
     throw route::GraphError(at_line(filename, 1, "dòng tiêu đề không hợp lệ"));
 
   ParsedEdges parsed;
-  std::unordered_map<std::string, std::size_t> discovered;
-  std::string line;
-  std::size_t line_number = 1;
-  while (std::getline(input, line)) {
+  unordered_map<string, size_t> discovered;
+  string line;
+  size_t line_number = 1;
+  while (getline(input, line)) {
     ++line_number;
     remove_trailing_cr(line);
     if (line.empty()) continue;
-    const std::vector<std::string> fields = split_csv_line(line);
+    const vector<string> fields = split_csv_line(line);
     if (fields.size() != 3)
       throw route::GraphError(
           at_line(filename, line_number, "số cột không đúng (cần 3 cột)"));
-    for (std::size_t endpoint = 0; endpoint < 2; ++endpoint) {
-      const std::string& id = fields[endpoint];
+    for (size_t endpoint = 0; endpoint < 2; ++endpoint) {
+      const string& id = fields[endpoint];
       if (id.empty())
         throw route::GraphError(
             at_line(filename, line_number, "mã địa điểm bị trống"));
@@ -154,7 +156,7 @@ ParsedEdges parse_edges(
           filename, line_number, "không cho phép cạnh tự nối: " + fields[0]));
     long long cost = parse_cost(fields[2], filename, line_number);
     if (unit == CostUnit::thousands_of_vnd) {
-      if (cost > std::numeric_limits<long long>::max() / 1000)
+      if (cost > numeric_limits<long long>::max() / 1000)
         throw route::GraphError(at_line(
             filename, line_number, "chi phí vượt quá giới hạn: " + fields[2]));
       cost *= 1000;
@@ -170,31 +172,31 @@ ParsedEdges parse_edges(
 
 namespace route {
 
-int Graph::idOf(const std::string& code) const {
+int Graph::idOf(const string& code) const {
   const auto found = index.find(code);
   if (found == index.end()) throw GraphError("unknown node id: " + code);
   return found->second;
 }
 
-Graph make_graph(const std::vector<Node>& nodes,
-                 const std::vector<Edge>& edges) {
+Graph make_graph(const vector<Node>& nodes,
+                 const vector<Edge>& edges) {
   Graph graph;
   graph.nodes = nodes;
   graph.adj.resize(nodes.size());
-  for (std::size_t i = 0; i < nodes.size(); ++i) {
+  for (size_t i = 0; i < nodes.size(); ++i) {
     const Node& node = nodes[i];
     if (node.id.empty()) throw GraphError("mã địa điểm bị trống");
-    if (!std::isfinite(node.x) || !std::isfinite(node.y))
+    if (!isfinite(node.x) || !isfinite(node.y))
       throw GraphError("tọa độ không hợp lệ của địa điểm: " + node.id);
     if (!graph.index.emplace(node.id, static_cast<int>(i)).second)
       throw GraphError("mã địa điểm bị trùng: " + node.id);
   }
 
-  std::map<std::pair<int, int>, long long> cheapest;
+  map<pair<int, int>, long long> cheapest;
   for (const Edge& edge : edges) {
-    const std::string& u = std::get<0>(edge);
-    const std::string& v = std::get<1>(edge);
-    const long long cost = std::get<2>(edge);
+    const string& u = get<0>(edge);
+    const string& v = get<1>(edge);
+    const long long cost = get<2>(edge);
     const auto u_it = graph.index.find(u);
     const auto v_it = graph.index.find(v);
     if (u_it == graph.index.end())
@@ -203,37 +205,37 @@ Graph make_graph(const std::vector<Node>& nodes,
       throw GraphError("mã địa điểm không tồn tại: " + v);
     if (u == v) throw GraphError("không cho phép cạnh tự nối: " + u);
     if (cost < 0)
-      throw GraphError("chi phí âm (" + std::to_string(cost) + ")");
-    const std::pair<int, int> key = std::minmax(u_it->second, v_it->second);
+      throw GraphError("chi phí âm (" + to_string(cost) + ")");
+    const pair<int, int> key = minmax(u_it->second, v_it->second);
     const auto found = cheapest.find(key);
     if (found == cheapest.end() || cost < found->second) cheapest[key] = cost;
   }
   for (const auto& item : cheapest) {
     const int u = item.first.first;
     const int v = item.first.second;
-    graph.adj[static_cast<std::size_t>(u)].push_back({v, item.second});
-    graph.adj[static_cast<std::size_t>(v)].push_back({u, item.second});
+    graph.adj[static_cast<size_t>(u)].push_back({v, item.second});
+    graph.adj[static_cast<size_t>(v)].push_back({u, item.second});
   }
   for (auto& neighbors : graph.adj)
-    std::sort(neighbors.begin(), neighbors.end(),
+    sort(neighbors.begin(), neighbors.end(),
               [](const auto& left, const auto& right) {
                 return left.first < right.first;
               });
   return graph;
 }
 
-Graph load_graph(const std::string& nodes_csv, const std::string& edges_csv) {
-  std::ifstream nodes_input = open_csv(nodes_csv);
+Graph load_graph(const string& nodes_csv, const string& edges_csv) {
+  ifstream nodes_input = open_csv(nodes_csv);
   require_header(nodes_input, nodes_csv, {"id", "name", "x", "y"});
-  std::vector<Node> nodes;
-  std::unordered_map<std::string, std::size_t> node_lines;
-  std::string line;
-  std::size_t line_number = 1;
-  while (std::getline(nodes_input, line)) {
+  vector<Node> nodes;
+  unordered_map<string, size_t> node_lines;
+  string line;
+  size_t line_number = 1;
+  while (getline(nodes_input, line)) {
     ++line_number;
     remove_trailing_cr(line);
     if (line.empty()) continue;
-    const std::vector<std::string> fields = split_csv_line(line);
+    const vector<string> fields = split_csv_line(line);
     if (fields.size() != 4)
       throw GraphError(
           at_line(nodes_csv, line_number, "số cột không đúng (cần 4 cột)"));
@@ -252,11 +254,11 @@ Graph load_graph(const std::string& nodes_csv, const std::string& edges_csv) {
   return make_graph(nodes, parsed.edges);
 }
 
-Graph load_edges_only(const std::string& edges_csv) {
+Graph load_edges_only(const string& edges_csv) {
   const ParsedEdges parsed = parse_edges(edges_csv, nullptr);
-  std::vector<Node> nodes;
+  vector<Node> nodes;
   nodes.reserve(parsed.node_ids.size());
-  for (const std::string& id : parsed.node_ids)
+  for (const string& id : parsed.node_ids)
     nodes.push_back({id, id, 0.0, 0.0});
   Graph graph = make_graph(nodes, parsed.edges);
   auto_layout(graph);

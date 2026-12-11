@@ -16,22 +16,24 @@
 #include <string>
 #include <vector>
 
+using namespace std;
+
 namespace {
 
 struct Arguments {
-  std::string edges;
-  std::string nodes;
-  std::string from;
-  std::string to;
-  std::vector<std::string> via;
+  string edges;
+  string nodes;
+  string from;
+  string to;
+  vector<string> via;
   bool trace = false;
 };
 
-struct ArgumentError : std::runtime_error {
-  using std::runtime_error::runtime_error;
+struct ArgumentError : runtime_error {
+  using runtime_error::runtime_error;
 };
 
-void print_usage(std::ostream& os) {
+void print_usage(ostream& os) {
   os << "Cách dùng:\n"
         "  route --edges TỆP [--nodes TỆP] --from MÃ --to MÃ "
         "[--via A,B,C] [--trace]\n"
@@ -39,24 +41,24 @@ void print_usage(std::ostream& os) {
         "  route                 Mở chế độ tương tác\n";
 }
 
-std::string trim(std::string value) {
+string trim(string value) {
   const auto not_space = [](unsigned char character) {
-    return !std::isspace(character);
+    return !isspace(character);
   };
   value.erase(value.begin(),
-              std::find_if(value.begin(), value.end(), not_space));
-  value.erase(std::find_if(value.rbegin(), value.rend(), not_space).base(),
+              find_if(value.begin(), value.end(), not_space));
+  value.erase(find_if(value.rbegin(), value.rend(), not_space).base(),
               value.end());
   return value;
 }
 
-std::vector<std::string> split_via(std::string text, bool allow_spaces) {
-  std::vector<std::string> result;
-  std::string current;
+vector<string> split_via(string text, bool allow_spaces) {
+  vector<string> result;
+  string current;
   for (const char character : text) {
     if (character == ',' ||
         (allow_spaces &&
-         std::isspace(static_cast<unsigned char>(character)))) {
+         isspace(static_cast<unsigned char>(character)))) {
       current = trim(current);
       if (!current.empty()) result.push_back(current);
       current.clear();
@@ -78,8 +80,8 @@ Arguments parse_arguments(int argc, char* argv[]) {
   bool saw_via = false;
 
   for (int i = 1; i < argc; ++i) {
-    const std::string option = argv[i];
-    auto value = [&]() -> std::string {
+    const string option = argv[i];
+    auto value = [&]() -> string {
       if (i + 1 >= argc)
         throw ArgumentError("thiếu giá trị cho " + option);
       return argv[++i];
@@ -103,7 +105,7 @@ Arguments parse_arguments(int argc, char* argv[]) {
     } else if (option == "--via") {
       if (saw_via) throw ArgumentError("--via được chỉ định nhiều lần");
       saw_via = true;
-      const std::string list = value();
+      const string list = value();
       arguments.via = split_via(list, false);
       if (arguments.via.empty())
         throw ArgumentError("danh sách --via bị trống");
@@ -122,91 +124,91 @@ Arguments parse_arguments(int argc, char* argv[]) {
   return arguments;
 }
 
-std::vector<int> resolve_via(const route::Graph& graph,
-                             const std::vector<std::string>& codes) {
-  std::vector<int> result;
+vector<int> resolve_via(const route::Graph& graph,
+                             const vector<string>& codes) {
+  vector<int> result;
   result.reserve(codes.size());
-  for (const std::string& code : codes) result.push_back(graph.idOf(code));
+  for (const string& code : codes) result.push_back(graph.idOf(code));
   return result;
 }
 
 void print_trace(const route::Graph& graph, const route::PlanTrace& trace,
-                 const std::vector<int>& best_order) {
-  for (std::size_t i = 0; i < trace.runs.size(); ++i) {
-    route::print_dijkstra_table(std::cout, graph, trace.runs[i],
+                 const vector<int>& best_order) {
+  for (size_t i = 0; i < trace.runs.size(); ++i) {
+    route::print_dijkstra_table(cout, graph, trace.runs[i],
                                 trace.sources[i]);
-    std::cout << '\n';
+    cout << '\n';
   }
-  route::print_distance_matrix(std::cout, graph, trace);
-  std::cout << '\n';
-  route::print_permutations(std::cout, graph, trace, best_order);
-  std::cout << '\n';
+  route::print_distance_matrix(cout, graph, trace);
+  cout << '\n';
+  route::print_permutations(cout, graph, trace, best_order);
+  cout << '\n';
 }
 
-int run_route(const route::Graph& graph, const std::string& from,
-              const std::string& to, const std::vector<std::string>& via_codes,
+int run_route(const route::Graph& graph, const string& from,
+              const string& to, const vector<string>& via_codes,
               bool show_trace) {
   const int source = graph.idOf(from);
   const int target = graph.idOf(to);
   route::PlanTrace trace;
-  const std::optional<route::Itinerary> itinerary = route::plan(
+  const optional<route::Itinerary> itinerary = route::plan(
       graph, source, target, resolve_via(graph, via_codes),
       show_trace ? &trace : nullptr);
   if (!itinerary) {
-    std::cout << "Không có lộ trình\n";
+    cout << "Không có lộ trình\n";
     return 1;
   }
   if (show_trace) print_trace(graph, trace, itinerary->order);
-  route::print_itinerary(std::cout, graph, *itinerary);
+  route::print_itinerary(cout, graph, *itinerary);
   return 0;
 }
 
-bool read_line(const std::string& prompt, std::string& value) {
-  std::cout << prompt;
-  return static_cast<bool>(std::getline(std::cin, value));
+bool read_line(const string& prompt, string& value) {
+  cout << prompt;
+  return static_cast<bool>(getline(cin, value));
 }
 
-bool yes_answer(const std::string& value) {
-  const std::string answer = trim(value);
+bool yes_answer(const string& value) {
+  const string answer = trim(value);
   return answer == "c" || answer == "C" || answer == "co" ||
          answer == "Co" || answer == "CO" || answer == "có" ||
          answer == "Có" || answer == "y" || answer == "Y";
 }
 
 int interactive() {
-  std::string edges_file = "data/dataset.csv";
-  std::optional<route::Graph> graph;
+  string edges_file = "data/dataset.csv";
+  optional<route::Graph> graph;
 
   while (true) {
-    std::cout << "\n=== TÌM LỘ TRÌNH ===\n"
+    cout << "\n=== TÌM LỘ TRÌNH ===\n"
                  "Tệp hiện tại: "
               << edges_file
               << "\n1. Chọn tệp dữ liệu\n"
                  "2. Xem danh sách địa điểm\n"
                  "3. Tìm lộ trình\n"
                  "0. Thoát\n";
-    std::string choice;
+    string choice;
     if (!read_line("Lựa chọn: ", choice)) return 0;
     choice = trim(choice);
     if (choice == "0") return 0;
 
     if (choice == "1") {
-      std::string selected;
+      string selected;
       if (!read_line("Tệp cạnh [data/dataset.csv]: ", selected)) return 0;
       selected = trim(selected);
       edges_file = selected.empty() ? "data/dataset.csv" : selected;
       try {
         graph = route::load_edges_only(edges_file);
-        std::cout << "Đã nạp dữ liệu.\n";
+        cout << "Đã nạp dữ liệu.\n";
       } catch (const route::GraphError& error) {
         graph.reset();
-        std::cerr << "Lỗi: " << error.what() << '\n';
+        cerr << "Lỗi: " << error.what() << '\n';
       }
       continue;
     }
 
     if (choice != "2" && choice != "3") {
-      std::cout << "Lựa chọn không hợp lệ.\n";
+      cout << "Lựa chọn không hợp lệ.\n";
       continue;
     }
 
@@ -214,19 +216,19 @@ int interactive() {
       try {
         graph = route::load_edges_only(edges_file);
       } catch (const route::GraphError& error) {
-        std::cerr << "Lỗi: " << error.what() << '\n';
+        cerr << "Lỗi: " << error.what() << '\n';
         continue;
       }
     }
     if (choice == "2") {
-      route::print_graph_summary(std::cout, *graph);
+      route::print_graph_summary(cout, *graph);
       continue;
     }
 
-    std::string from;
-    std::string to;
-    std::string via;
-    std::string trace;
+    string from;
+    string to;
+    string via;
+    string trace;
     if (!read_line("Mã điểm đầu: ", from) ||
         !read_line("Mã điểm cuối: ", to) ||
         !read_line("Điểm ghé (cách nhau bởi dấu cách hoặc dấu phẩy): ", via) ||
@@ -236,9 +238,9 @@ int interactive() {
       (void)run_route(*graph, trim(from), trim(to), split_via(via, true),
                       yes_answer(trace));
     } catch (const route::GraphError& error) {
-      std::cerr << "Lỗi: " << error.what() << '\n';
+      cerr << "Lỗi: " << error.what() << '\n';
     } catch (const route::PlanError& error) {
-      std::cerr << "Lỗi: " << error.what() << '\n';
+      cerr << "Lỗi: " << error.what() << '\n';
     }
   }
 }
@@ -252,8 +254,8 @@ int main(int argc, char* argv[]) {
 #endif
 
   if (argc == 1) return interactive();
-  if (argc == 2 && std::string(argv[1]) == "--help") {
-    print_usage(std::cout);
+  if (argc == 2 && string(argv[1]) == "--help") {
+    print_usage(cout);
     return 0;
   }
 
@@ -266,11 +268,11 @@ int main(int argc, char* argv[]) {
     return run_route(graph, arguments.from, arguments.to, arguments.via,
                      arguments.trace);
   } catch (const ArgumentError& error) {
-    std::cerr << "Lỗi: " << error.what() << '\n';
+    cerr << "Lỗi: " << error.what() << '\n';
   } catch (const route::GraphError& error) {
-    std::cerr << "Lỗi: " << error.what() << '\n';
+    cerr << "Lỗi: " << error.what() << '\n';
   } catch (const route::PlanError& error) {
-    std::cerr << "Lỗi: " << error.what() << '\n';
+    cerr << "Lỗi: " << error.what() << '\n';
   }
   return 2;
 }

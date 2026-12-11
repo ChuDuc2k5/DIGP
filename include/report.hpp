@@ -8,19 +8,21 @@
 #include <string>
 #include <vector>
 
+using namespace std;
+
 namespace route {
 
-std::size_t display_width(const std::string& text);
+size_t display_width(const string& text);
 
-void print_itinerary(std::ostream& os, const Graph& g,
+void print_itinerary(ostream& os, const Graph& g,
                      const Itinerary& itinerary);
-void print_dijkstra_table(std::ostream& os, const Graph& g,
+void print_dijkstra_table(ostream& os, const Graph& g,
                           const DijkstraResult& run, int source);
-void print_distance_matrix(std::ostream& os, const Graph& g,
+void print_distance_matrix(ostream& os, const Graph& g,
                            const PlanTrace& trace);
-void print_permutations(std::ostream& os, const Graph& g,
+void print_permutations(ostream& os, const Graph& g,
                         const PlanTrace& trace,
-                        const std::vector<int>& best_order);
-void print_graph_summary(std::ostream& os, const Graph& g);
+                        const vector<int>& best_order);
+void print_graph_summary(ostream& os, const Graph& g);
 
 }  // namespace route
