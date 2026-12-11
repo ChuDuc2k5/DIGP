@@ -3,9 +3,14 @@
 #include "dijkstra.hpp"
 
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace route {
+
+struct PlanError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 
 struct PermutationEval {
   std::vector<int> order;
@@ -25,6 +30,8 @@ struct PlanTrace {
 };
 
 constexpr int MAX_VIA = 5;
+
+long long path_cost(const Graph& g, const std::vector<int>& path);
 
 std::optional<Itinerary> plan(const Graph& g, int s, int t,
                               std::vector<int> via,
