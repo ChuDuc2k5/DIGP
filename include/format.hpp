@@ -2,8 +2,10 @@
 
 #include <string>
 
+using namespace std;
+
 namespace route {
 
-std::string format_vnd(long long vnd);
+string format_vnd(long long vnd);
 
 }  // namespace route

@@ -8,10 +8,12 @@
 #include <utility>
 #include <vector>
 
+using namespace std;
+
 namespace {
 
-void write_test_file(const std::string& path, const std::string& contents) {
-  std::ofstream output(path, std::ios::binary);
+void write_test_file(const string& path, const string& contents) {
+  ofstream output(path, ios::binary);
   if (!output) {
     throw test_framework::Failure("cannot create test file: " + path);
   }
@@ -21,8 +23,8 @@ void write_test_file(const std::string& path, const std::string& contents) {
   }
 }
 
-std::size_t undirected_edge_count(const route::Graph& graph) {
-  std::size_t directed_entries = 0;
+size_t undirected_edge_count(const route::Graph& graph) {
+  size_t directed_entries = 0;
   for (const auto& neighbors : graph.adj) {
     directed_entries += neighbors.size();
   }
@@ -35,14 +37,14 @@ TEST_CASE("load_graph loads fig1 in deterministic node order") {
   const route::Graph graph =
       route::load_graph("data/fig1_nodes.csv", "data/fig1_edges.csv");
 
-  CHECK_EQ(graph.nodes.size(), static_cast<std::size_t>(4));
-  CHECK_EQ(graph.adj[0].size(), static_cast<std::size_t>(2));
-  CHECK_EQ(graph.adj[1].size(), static_cast<std::size_t>(3));
-  CHECK_EQ(graph.adj[2].size(), static_cast<std::size_t>(3));
-  CHECK_EQ(graph.adj[3].size(), static_cast<std::size_t>(2));
-  const std::vector<std::pair<int, long long>> expected_a = {
+  CHECK_EQ(graph.nodes.size(), static_cast<size_t>(4));
+  CHECK_EQ(graph.adj[0].size(), static_cast<size_t>(2));
+  CHECK_EQ(graph.adj[1].size(), static_cast<size_t>(3));
+  CHECK_EQ(graph.adj[2].size(), static_cast<size_t>(3));
+  CHECK_EQ(graph.adj[3].size(), static_cast<size_t>(2));
+  const vector<pair<int, long long>> expected_a = {
       {1, 24000}, {2, 15000}};
-  const std::vector<std::pair<int, long long>> expected_c = {
+  const vector<pair<int, long long>> expected_c = {
       {0, 15000}, {1, 10000}, {3, 22000}};
   CHECK(graph.adj[0] == expected_a);
   CHECK(graph.adj[2] == expected_c);
@@ -51,9 +53,9 @@ TEST_CASE("load_graph loads fig1 in deterministic node order") {
 TEST_CASE("load_graph preserves an isolated node") {
   const route::Graph graph = route::load_graph(
       "data/fig1_isolated_nodes.csv", "data/fig1_edges.csv");
-  CHECK_EQ(graph.nodes.size(), static_cast<std::size_t>(5));
+  CHECK_EQ(graph.nodes.size(), static_cast<size_t>(5));
   CHECK(graph.adj[4].empty());
-  CHECK_EQ(graph.nodes[4].id, std::string("E"));
+  CHECK_EQ(graph.nodes[4].id, string("E"));
 }
 
 TEST_CASE("load_graph rejects a negative cost") {
@@ -79,14 +81,14 @@ TEST_CASE("load_graph rejects a self-loop") {
 }
 
 TEST_CASE("make_graph keeps only the cheapest duplicate edge") {
-  const std::vector<route::Node> nodes = {
+  const vector<route::Node> nodes = {
       {"A", "A", 0.0, 0.0}, {"B", "B", 1.0, 1.0}};
-  const std::vector<std::tuple<std::string, std::string, long long>> edges = {
+  const vector<tuple<string, string, long long>> edges = {
       {"A", "B", 9000}, {"B", "A", 4000}, {"A", "B", 7000}};
   const route::Graph graph = route::make_graph(nodes, edges);
 
-  const std::vector<std::pair<int, long long>> expected_a = {{1, 4000}};
-  const std::vector<std::pair<int, long long>> expected_b = {{0, 4000}};
+  const vector<pair<int, long long>> expected_a = {{1, 4000}};
+  const vector<pair<int, long long>> expected_b = {{0, 4000}};
   CHECK(graph.adj[0] == expected_a);
   CHECK(graph.adj[1] == expected_b);
 }
@@ -101,15 +103,15 @@ TEST_CASE("load_graph accepts a UTF-8 BOM and CRLF") {
 
   const route::Graph graph =
       route::load_graph("build/bom_nodes.csv", "build/crlf_edges.csv");
-  CHECK_EQ(graph.nodes.size(), static_cast<std::size_t>(2));
-  CHECK_EQ(graph.nodes[0].name, std::string("Điểm A"));
-  const std::vector<std::pair<int, long long>> expected = {{1, 123}};
+  CHECK_EQ(graph.nodes.size(), static_cast<size_t>(2));
+  CHECK_EQ(graph.nodes[0].name, string("Điểm A"));
+  const vector<pair<int, long long>> expected = {{1, 123}};
   CHECK(graph.adj[0] == expected);
 }
 
 TEST_CASE("load_graph loads graph7 with ten undirected edges") {
   const route::Graph graph =
       route::load_graph("data/graph7_nodes.csv", "data/graph7_edges.csv");
-  CHECK_EQ(graph.nodes.size(), static_cast<std::size_t>(7));
-  CHECK_EQ(undirected_edge_count(graph), static_cast<std::size_t>(10));
+  CHECK_EQ(graph.nodes.size(), static_cast<size_t>(7));
+  CHECK_EQ(undirected_edge_count(graph), static_cast<size_t>(10));
 }

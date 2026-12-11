@@ -8,17 +8,19 @@
 #include <utility>
 #include <vector>
 
+using namespace std;
+
 namespace test_framework {
 
 using TestFunction = void (*)();
 
 struct TestCase {
-  std::string name;
+  string name;
   TestFunction function;
 };
 
-inline std::vector<TestCase>& registry() {
-  static std::vector<TestCase> tests;
+inline vector<TestCase>& registry() {
+  static vector<TestCase> tests;
   return tests;
 }
 
@@ -28,17 +30,17 @@ struct Registrar {
   }
 };
 
-class Failure : public std::runtime_error {
+class Failure : public runtime_error {
  public:
-  using std::runtime_error::runtime_error;
+  using runtime_error::runtime_error;
 };
 
-inline std::string location(const char* file, int line) {
-  return std::string(file) + ":" + std::to_string(line) + ": ";
+inline string location(const char* file, int line) {
+  return string(file) + ":" + to_string(line) + ": ";
 }
 
 [[noreturn]] inline void fail(const char* file, int line,
-                              const std::string& message) {
+                              const string& message) {
   throw Failure(location(file, line) + message);
 }
 
@@ -46,7 +48,7 @@ template <typename Actual, typename Expected>
 [[noreturn]] void fail_equal(const char* file, int line, const char* actual_expr,
                              const char* expected_expr, const Actual& actual,
                              const Expected& expected) {
-  std::ostringstream output;
+  ostringstream output;
   output << "CHECK_EQ(" << actual_expr << ", " << expected_expr
          << ") failed: " << actual << " != " << expected;
   fail(file, line, output.str());
@@ -60,17 +62,17 @@ inline int run_all() {
     try {
       test.function();
       ++passed;
-      std::cout << "[PASS] " << test.name << '\n';
-    } catch (const std::exception& error) {
+      cout << "[PASS] " << test.name << '\n';
+    } catch (const exception& error) {
       ++failed;
-      std::cout << "[FAIL] " << test.name << ": " << error.what() << '\n';
+      cout << "[FAIL] " << test.name << ": " << error.what() << '\n';
     } catch (...) {
       ++failed;
-      std::cout << "[FAIL] " << test.name << ": unknown exception\n";
+      cout << "[FAIL] " << test.name << ": unknown exception\n";
     }
   }
 
-  std::cout << "Summary: " << passed << " passed, " << failed << " failed\n";
+  cout << "Summary: " << passed << " passed, " << failed << " failed\n";
   return failed == 0 ? 0 : 1;
 }
 

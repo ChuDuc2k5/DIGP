@@ -1,5 +1,11 @@
 # DIGP — Lộ trình du lịch chi phí thấp nhất
 
+## Quy ước code
+
+Dự án dùng C++17, mọi mã C++ khai báo `using namespace std;`, thông báo hiển thị
+bằng tiếng Việt và có thể biên dịch trực tiếp bằng các script đi kèm, không yêu cầu
+cài đặt `make`.
+
 ## Dữ liệu đầu vào
 
 Chương trình hỗ trợ hai dạng dữ liệu cạnh CSV:
