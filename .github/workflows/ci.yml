@@ -60,3 +60,4 @@ jobs:
           Run-Case 'isolated' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_isolated_nodes.csv','--from','A','--to','D','--via','E') 1 $null
           Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
           if ($script:failed) { exit 1 }
+          exit 0
