@@ -107,6 +107,22 @@ thử với thư mục gốc của dự án làm thư mục làm việc để c�
 dữ liệu trong `data/`. GitHub Actions tự động biên dịch và chạy bộ kiểm thử trên
 Linux và Windows sau mỗi lần push, đồng thời kiểm tra mọi pull request.
 
+## Đối chứng độc lập
+
+`tests/test_crosscheck.cpp` đối chứng `plan()` bằng Bellman–Ford trên không gian
+trạng thái `(v, M)`, trong đó `v` là đỉnh hiện tại và `M` ghi nhận các điểm bắt
+buộc đã đi qua. Oracle chỉ đọc đồ thị và không dùng Dijkstra, bảng khoảng cách
+hay phép liệt kê hoán vị của bộ lập lộ trình.
+
+Bộ đối chứng dùng LCG xác định với seed `23110016`: 120 đồ thị ngẫu nhiên 6 đỉnh
+(xác suất cạnh 0,4, chi phí từ 0 đến 9000 VND), 200 truy vấn trên
+`data/dataset.csv`, và 50 đồ thị 8 đỉnh với tối đa 5 điểm bắt buộc. Nhóm cuối có
+ít nhất một truy vấn 5 điểm để thực sự chạy đủ 120 hoán vị. Ngoài chi phí hoặc
+trạng thái không có lời giải, mỗi lộ trình trả về còn được kiểm tra hai đầu,
+từng cạnh kề, toàn bộ điểm bắt buộc và tổng chi phí của đường đi.
+Với seed đã định, nhóm đầu có 37 truy vấn không khả thi và 38 truy vấn có 3 điểm
+bắt buộc, nên không cần thêm một seed phụ.
+
 ## Quy trình nhánh
 
 Mỗi thay đổi được phát triển trên một nhánh `feature/*`. Khi hoàn tất, tạo yêu
