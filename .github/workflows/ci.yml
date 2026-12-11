@@ -45,7 +45,6 @@ jobs:
         shell: pwsh
         run: |
           function Run-Case($name, [string[]]$cliArgs, $expectCode, $expectText) {
-            $out = & .uild
             $out = & ./build/route.exe @cliArgs 2>&1 | Out-String
             $code = $LASTEXITCODE
             if ($code -ne $expectCode -or ($expectText -and -not $out.Contains($expectText))) {
