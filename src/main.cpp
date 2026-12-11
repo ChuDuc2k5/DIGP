@@ -32,6 +32,7 @@ struct Arguments {
   vector<string> via;
   bool trace = false;
   string snapshot;
+  string snapshot_view = "route";
 };
 
 struct ArgumentError : runtime_error {
@@ -43,7 +44,7 @@ void print_usage(ostream& os) {
         "  route --edges TỆP [--nodes TỆP] --from MÃ --to MÃ "
         "[--via A,B,C] [--trace]"
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
-        " [--snapshot TỆP.bmp]"
+        " [--snapshot TỆP.bmp] [--snapshot-view route|dijkstra|perm|matrix]"
 #endif
         "\n"
         "  route --help\n"
@@ -87,6 +88,9 @@ Arguments parse_arguments(int argc, char* argv[]) {
   bool saw_from = false;
   bool saw_to = false;
   bool saw_via = false;
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+  bool saw_snapshot_view = false;
+#endif
 
   for (int i = 1; i < argc; ++i) {
     const string option = argv[i];
@@ -129,6 +133,16 @@ Arguments parse_arguments(int argc, char* argv[]) {
       arguments.snapshot = value();
       if (arguments.snapshot.empty())
         throw ArgumentError("tên tệp --snapshot không được trống");
+    } else if (option == "--snapshot-view") {
+      if (saw_snapshot_view)
+        throw ArgumentError("--snapshot-view được chỉ định nhiều lần");
+      saw_snapshot_view = true;
+      arguments.snapshot_view = value();
+      if (arguments.snapshot_view != "route" &&
+          arguments.snapshot_view != "dijkstra" &&
+          arguments.snapshot_view != "perm" &&
+          arguments.snapshot_view != "matrix")
+        throw ArgumentError("--snapshot-view phải là route, dijkstra, perm hoặc matrix");
 #endif
     } else {
       throw ArgumentError("tùy chọn không hợp lệ: " + option);
@@ -138,6 +152,10 @@ Arguments parse_arguments(int argc, char* argv[]) {
     throw ArgumentError("cần có --edges, --from và --to");
   if (arguments.edges.empty() || arguments.from.empty() || arguments.to.empty())
     throw ArgumentError("tên tệp và mã địa điểm không được trống");
+#if defined(_WIN32) && defined(DIGP_GRAPHICS)
+  if (saw_snapshot_view && arguments.snapshot.empty())
+    throw ArgumentError("--snapshot-view cần đi cùng --snapshot");
+#endif
   return arguments;
 }
 
@@ -165,6 +183,7 @@ void print_trace(const route::Graph& graph, const route::PlanTrace& trace,
 int run_route(const route::Graph& graph, const string& from,
               const string& to, const vector<string>& via_codes,
               bool show_trace, const string& snapshot = "",
+              const string& snapshot_view = "route",
               route::Itinerary* saved_itinerary = nullptr,
               route::PlanTrace* saved_trace = nullptr) {
   const int source = graph.idOf(from);
@@ -172,7 +191,7 @@ int run_route(const route::Graph& graph, const string& from,
   route::PlanTrace trace;
   const optional<route::Itinerary> itinerary = route::plan(
       graph, source, target, resolve_via(graph, via_codes),
-      (show_trace || saved_trace != nullptr) ? &trace : nullptr);
+      (show_trace || !snapshot.empty() || saved_trace != nullptr) ? &trace : nullptr);
   if (!itinerary) {
     cout << "Không có lộ trình\n";
     return 1;
@@ -184,12 +203,17 @@ int run_route(const route::Graph& graph, const string& from,
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
   if (!snapshot.empty()) {
     route::open_graphics();
-    route::animate_route(graph, *itinerary);
+    route::SnapshotView view = route::SnapshotView::route;
+    if (snapshot_view == "dijkstra") view = route::SnapshotView::dijkstra;
+    else if (snapshot_view == "perm") view = route::SnapshotView::perm;
+    else if (snapshot_view == "matrix") view = route::SnapshotView::matrix;
+    route::draw_snapshot(graph, *itinerary, trace, view);
     route::save_graphics(snapshot);
     route::close_graphics();
   }
 #else
   (void)snapshot;
+  (void)snapshot_view;
 #endif
   return 0;
 }
@@ -274,9 +298,7 @@ int interactive() {
 #if defined(_WIN32) && defined(DIGP_GRAPHICS)
     if (choice == "4") {
       route::open_graphics();
-      route::draw_graph(*graph);
-      cout << "Nhấn phím bất kỳ để đóng hình.\n";
-      (void)getch();
+      route::select_route_in_window(*graph);
       route::close_graphics();
       continue;
     }
@@ -290,8 +312,13 @@ int interactive() {
       for (size_t i = 0; i < last_trace.runs.size() && show_steps; ++i)
         show_steps = route::animate_dijkstra(
             *graph, last_trace.runs[i], last_trace.sources[i]);
-      route::show_permutations(*graph, last_trace, last_itinerary->order);
-      route::animate_route(*graph, *last_itinerary);
+      if (show_steps)
+        show_steps = route::show_distance_matrix(*graph, last_trace);
+      if (show_steps)
+        show_steps = route::show_permutations(
+            *graph, last_trace, last_itinerary->order);
+      if (show_steps)
+        show_steps = route::animate_route(*graph, *last_itinerary);
       route::close_graphics();
       continue;
     }
@@ -311,7 +338,7 @@ int interactive() {
       route::Itinerary found;
       route::PlanTrace found_trace;
       if (run_route(*graph, trim(from), trim(to), split_via(via, true),
-                    yes_answer(trace), "", &found, &found_trace) == 0) {
+                    yes_answer(trace), "", "route", &found, &found_trace) == 0) {
         last_itinerary = move(found);
         last_trace = move(found_trace);
       }
@@ -348,7 +375,8 @@ int main(int argc, char* argv[]) {
             ? route::load_edges_only(arguments.edges)
             : route::load_graph(arguments.nodes, arguments.edges);
     return run_route(graph, arguments.from, arguments.to, arguments.via,
-                     arguments.trace, arguments.snapshot);
+                     arguments.trace, arguments.snapshot,
+                     arguments.snapshot_view);
   } catch (const ArgumentError& error) {
     cerr << "Lỗi: " << error.what() << '\n';
   } catch (const route::GraphError& error) {

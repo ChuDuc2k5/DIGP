@@ -18,15 +18,21 @@ struct GraphHighlight {
   vector<int> prev;
 };
 
+enum class SnapshotView { route, dijkstra, perm, matrix };
+
 void open_graphics(bool double_buffered = false);
 void close_graphics();
 void draw_graph(const Graph& graph,
                 const GraphHighlight& highlight = GraphHighlight{});
 bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
                       int source);
-void show_permutations(const Graph& graph, const PlanTrace& trace,
+bool show_permutations(const Graph& graph, const PlanTrace& trace,
                        const vector<int>& best);
-void animate_route(const Graph& graph, const Itinerary& itinerary);
+bool show_distance_matrix(const Graph& graph, const PlanTrace& trace);
+bool animate_route(const Graph& graph, const Itinerary& itinerary);
+void draw_snapshot(const Graph& graph, const Itinerary& itinerary,
+                   const PlanTrace& trace, SnapshotView view);
+void select_route_in_window(const Graph& graph);
 void save_graphics(const string& filename);
 
 }  // namespace route

@@ -67,11 +67,20 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: |
-          & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot build/route.bmp
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./build/route.exe --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --snapshot build/fig1.bmp
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($file in @('build/route.bmp', 'build/fig1.bmp')) {
+          foreach ($view in @('route', 'dijkstra', 'perm', 'matrix')) {
+            & ./build/route.exe --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --snapshot "build/fig1-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($view in @('route', 'dijkstra')) {
+            & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot "build/dataset-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $snapshots = @(
+            'build/fig1-route.bmp', 'build/fig1-dijkstra.bmp',
+            'build/fig1-perm.bmp', 'build/fig1-matrix.bmp',
+            'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp'
+          )
+          foreach ($file in $snapshots) {
             if (-not (Test-Path $file) -or (Get-Item $file).Length -le 100000) {
               throw "Snapshot missing or too small: $file"
             }

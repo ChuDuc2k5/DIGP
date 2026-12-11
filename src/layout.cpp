@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -39,12 +40,58 @@ void normalise_axis(Graph& graph, bool x_axis) {
   }
 }
 
-}  // namespace
+double orientation(const Node& a, const Node& b, const Node& c) {
+  return (b.x - a.x) * (c.y - a.y) -
+         (b.y - a.y) * (c.x - a.x);
+}
 
-void auto_layout(Graph& graph, unsigned seed) {
+bool segments_cross(const Node& a, const Node& b,
+                    const Node& c, const Node& d) {
+  constexpr double epsilon = 1e-9;
+  const double ab_c = orientation(a, b, c);
+  const double ab_d = orientation(a, b, d);
+  const double cd_a = orientation(c, d, a);
+  const double cd_b = orientation(c, d, b);
+  const bool proper = ((ab_c > epsilon && ab_d < -epsilon) ||
+                       (ab_c < -epsilon && ab_d > epsilon)) &&
+                      ((cd_a > epsilon && cd_b < -epsilon) ||
+                       (cd_a < -epsilon && cd_b > epsilon));
+  if (proper) return true;
+  const auto on_segment = [epsilon](const Node& p, const Node& q,
+                                    const Node& point) {
+    return point.x >= min(p.x, q.x) - epsilon &&
+           point.x <= max(p.x, q.x) + epsilon &&
+           point.y >= min(p.y, q.y) - epsilon &&
+           point.y <= max(p.y, q.y) + epsilon;
+  };
+  return (abs(ab_c) <= epsilon && on_segment(a, b, c)) ||
+         (abs(ab_d) <= epsilon && on_segment(a, b, d)) ||
+         (abs(cd_a) <= epsilon && on_segment(c, d, a)) ||
+         (abs(cd_b) <= epsilon && on_segment(c, d, b));
+}
+
+vector<pair<size_t, size_t>> unique_edges(const Graph& graph) {
+  vector<pair<size_t, size_t>> edges;
+  for (size_t u = 0; u < graph.adj.size(); ++u) {
+    for (const auto& edge : graph.adj[u]) {
+      if (edge.first >= 0 && static_cast<size_t>(edge.first) > u)
+        edges.push_back({u, static_cast<size_t>(edge.first)});
+    }
+  }
+  return edges;
+}
+
+double minimum_node_distance(const Graph& graph) {
+  double result = numeric_limits<double>::infinity();
+  for (size_t u = 0; u < graph.nodes.size(); ++u)
+    for (size_t v = u + 1; v < graph.nodes.size(); ++v)
+      result = min(result, hypot(graph.nodes[u].x - graph.nodes[v].x,
+                                 graph.nodes[u].y - graph.nodes[v].y));
+  return result;
+}
+
+void fr_layout(Graph& graph, unsigned seed) {
   const size_t count = graph.nodes.size();
-  if (count == 0) return;
-
   uint32_t state = static_cast<uint32_t>(seed);
   for (Node& node : graph.nodes) {
     node.x = next_position(state);
@@ -113,6 +160,45 @@ void auto_layout(Graph& graph, unsigned seed) {
   }
   normalise_axis(graph, true);
   normalise_axis(graph, false);
+}
+
+}  // namespace
+
+size_t layout_crossing_count(const Graph& graph) {
+  const vector<pair<size_t, size_t>> edges = unique_edges(graph);
+  size_t crossings = 0;
+  for (size_t i = 0; i < edges.size(); ++i) {
+    for (size_t j = i + 1; j < edges.size(); ++j) {
+      const auto [a, b] = edges[i];
+      const auto [c, d] = edges[j];
+      if (a == c || a == d || b == c || b == d) continue;
+      if (segments_cross(graph.nodes[a], graph.nodes[b],
+                         graph.nodes[c], graph.nodes[d]))
+        ++crossings;
+    }
+  }
+  return crossings;
+}
+
+void auto_layout(Graph& graph, unsigned seed, int attempts) {
+  if (graph.nodes.empty()) return;
+  attempts = max(1, attempts);
+  Graph best = graph;
+  size_t best_crossings = numeric_limits<size_t>::max();
+  double best_spacing = -1.0;
+  for (int attempt = 0; attempt < attempts; ++attempt) {
+    Graph candidate = graph;
+    fr_layout(candidate, seed + static_cast<unsigned>(attempt));
+    const size_t crossings = layout_crossing_count(candidate);
+    const double spacing = minimum_node_distance(candidate);
+    if (crossings < best_crossings ||
+        (crossings == best_crossings && spacing > best_spacing)) {
+      best = move(candidate);
+      best_crossings = crossings;
+      best_spacing = spacing;
+    }
+  }
+  graph.nodes = move(best.nodes);
 }
 
 }  // namespace route
