@@ -1,8 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-// Không include <conio.h>: tệp này khai báo getch()/kbhit() kiểu C, xung đột với
-// getch()/kbhit() của graphics.h. Chỉ khai báo hai hàm cần dùng của CRT.
+#include <propidl.h>
+#include <gdiplus.h>
 extern "C" int _getch(void);
 extern "C" int _kbhit(void);
 
@@ -14,44 +14,32 @@ extern "C" int _kbhit(void);
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
-#include <fstream>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 using namespace std;
+using namespace Gdiplus;
 
 namespace {
-
 struct Surface {
   HDC dc = nullptr;
   HBITMAP bitmap = nullptr;
   HGDIOBJ old_bitmap = nullptr;
   uint32_t* pixels = nullptr;
 };
-
 struct State {
-  int width = 0;
-  int height = 0;
-  int color = WHITE;
-  int background = BLACK;
-  int fill_color = WHITE;
-  int line_style = SOLID_LINE;
-  int thickness = 1;
-  int text_size = 1;
-  int text_direction = 0;
-  int horizontal = LEFT_TEXT;
-  int vertical = TOP_TEXT;
-  int active_page = 0;
-  int visual_page = 0;
-  bool double_buffered = false;
-  bool allow_close = true;
-  bool hidden = false;
-  bool shown = false;
-  bool ready = false;
-  bool closed = true;
+  int width = 1100, height = 720, client_width = 1100, client_height = 720;
+  int color = WHITE, background = BLACK, fill_color = WHITE;
+  int line_style = SOLID_LINE, thickness = 1;
+  int text_size = 1, text_font = DEFAULT_FONT, text_direction = 0;
+  int horizontal = LEFT_TEXT, vertical = TOP_TEXT;
+  int active_page = 0, visual_page = 0;
+  bool double_buffered = false, allow_close = true, hidden = false;
+  bool shown = false, ready = false, resized = false, closed = true;
   bool last_write_ok = false;
   HWND window = nullptr;
   vector<Surface> surfaces;
@@ -62,22 +50,24 @@ struct State {
   condition_variable condition;
   thread window_thread;
 };
-
 State state;
+ULONG_PTR gdiplus_token = 0;
 
 COLORREF palette_color(int color) {
   static const COLORREF palette[16] = {
-      RGB(0, 0, 0),       RGB(0, 0, 170),     RGB(0, 170, 0),
-      RGB(0, 170, 170),   RGB(170, 0, 0),     RGB(170, 0, 170),
-      RGB(170, 85, 0),    RGB(170, 170, 170), RGB(85, 85, 85),
-      RGB(85, 85, 255),   RGB(85, 255, 85),   RGB(85, 255, 255),
-      RGB(255, 85, 85),   RGB(255, 85, 255),  RGB(255, 255, 85),
-      RGB(255, 255, 255)};
+      RGB(0, 0, 0), RGB(0, 0, 170), RGB(0, 170, 0), RGB(0, 170, 170),
+      RGB(170, 0, 0), RGB(170, 0, 170), RGB(170, 85, 0), RGB(170, 170, 170),
+      RGB(85, 85, 85), RGB(85, 85, 255), RGB(85, 255, 85), RGB(85, 255, 255),
+      RGB(255, 85, 85), RGB(255, 85, 255), RGB(255, 255, 85), RGB(255, 255, 255)};
   if ((color & 0x04000000) != 0)
     return RGB(color & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff);
   return palette[max(0, min(15, color))];
 }
-
+Color gfx_color(int color, int alpha = 255) {
+  const COLORREF value = palette_color(color);
+  return Color(static_cast<BYTE>(max(0, min(255, alpha))), GetRValue(value),
+               GetGValue(value), GetBValue(value));
+}
 wstring utf8(const char* text) {
   if (text == nullptr || *text == '\0') return L"";
   const int count = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
@@ -86,40 +76,43 @@ wstring utf8(const char* text) {
   MultiByteToWideChar(CP_UTF8, 0, text, -1, buffer.data(), count);
   return wstring(buffer.data());
 }
-
-HFONT make_font() {
-  const int height = max(12, state.text_size * 15);
-  return CreateFontW(height, 0, state.text_direction == 0 ? 0 : 900,
-                     state.text_direction == 0 ? 0 : 900, FW_NORMAL, FALSE,
-                     FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                     CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                     DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+void transform_values(float& scale, float& offset_x, float& offset_y) {
+  scale = min(static_cast<float>(state.client_width) / state.width,
+              static_cast<float>(state.client_height) / state.height);
+  offset_x = (state.client_width - state.width * scale) * 0.5f;
+  offset_y = (state.client_height - state.height * scale) * 0.5f;
 }
-
+void configure(Graphics& graphics) {
+  graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+  graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+  graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+  float scale, offset_x, offset_y;
+  transform_values(scale, offset_x, offset_y);
+  graphics.TranslateTransform(offset_x, offset_y);
+  graphics.ScaleTransform(scale, scale);
+}
 Surface& active_surface() {
   return state.surfaces[static_cast<size_t>(state.active_page)];
 }
-
-void request_paint() {
-  if (!state.double_buffered && state.active_page == state.visual_page &&
-      state.window != nullptr)
-    InvalidateRect(state.window, nullptr, FALSE);
+void destroy_surfaces() {
+  for (Surface& surface : state.surfaces) {
+    if (surface.dc != nullptr && surface.old_bitmap != nullptr)
+      SelectObject(surface.dc, surface.old_bitmap);
+    if (surface.bitmap != nullptr) DeleteObject(surface.bitmap);
+    if (surface.dc != nullptr) DeleteDC(surface.dc);
+  }
+  state.surfaces.clear();
 }
-
-HPEN select_pen(HDC dc) {
-  int style = PS_SOLID;
-  if (state.line_style != SOLID_LINE) style = PS_DASH;
-  HPEN pen = CreatePen(style, max(1, state.thickness),
-                       palette_color(state.color));
-  SelectObject(dc, pen);
-  return pen;
-}
-
-void create_surfaces() {
+void create_surfaces(int width, int height) {
+  vector<Surface> old_surfaces = move(state.surfaces);
+  const int old_width = state.client_width;
+  const int old_height = state.client_height;
+  state.client_width = max(1, width);
+  state.client_height = max(1, height);
   BITMAPINFO info{};
   info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  info.bmiHeader.biWidth = state.width;
-  info.bmiHeader.biHeight = -state.height;
+  info.bmiHeader.biWidth = state.client_width;
+  info.bmiHeader.biHeight = -state.client_height;
   info.bmiHeader.biPlanes = 1;
   info.bmiHeader.biBitCount = 32;
   info.bmiHeader.biCompression = BI_RGB;
@@ -132,12 +125,111 @@ void create_surfaces() {
                                       nullptr, 0);
     surface.pixels = static_cast<uint32_t*>(pixels);
     surface.old_bitmap = SelectObject(surface.dc, surface.bitmap);
-    RECT bounds{0, 0, state.width, state.height};
+    RECT bounds{0, 0, state.client_width, state.client_height};
     HBRUSH brush = CreateSolidBrush(palette_color(state.background));
     FillRect(surface.dc, &bounds, brush);
     DeleteObject(brush);
   }
+  if (!old_surfaces.empty()) {
+    const float old_scale = min(static_cast<float>(old_width) / state.width,
+                                static_cast<float>(old_height) / state.height);
+    const float new_scale = min(static_cast<float>(state.client_width) / state.width,
+                                static_cast<float>(state.client_height) / state.height);
+    const int old_x = static_cast<int>((old_width - state.width * old_scale) * 0.5f);
+    const int old_y = static_cast<int>((old_height - state.height * old_scale) * 0.5f);
+    const int new_x = static_cast<int>((state.client_width - state.width * new_scale) * 0.5f);
+    const int new_y = static_cast<int>((state.client_height - state.height * new_scale) * 0.5f);
+    SetStretchBltMode(state.surfaces[0].dc, HALFTONE);
+    SetStretchBltMode(state.surfaces[1].dc, HALFTONE);
+    for (size_t i = 0; i < state.surfaces.size(); ++i)
+      StretchBlt(state.surfaces[i].dc, new_x, new_y,
+                 static_cast<int>(state.width * new_scale),
+                 static_cast<int>(state.height * new_scale), old_surfaces[i].dc,
+                 old_x, old_y, static_cast<int>(state.width * old_scale),
+                 static_cast<int>(state.height * old_scale), SRCCOPY);
+    for (Surface& surface : old_surfaces) {
+      if (surface.dc != nullptr && surface.old_bitmap != nullptr)
+        SelectObject(surface.dc, surface.old_bitmap);
+      if (surface.bitmap != nullptr) DeleteObject(surface.bitmap);
+      if (surface.dc != nullptr) DeleteDC(surface.dc);
+    }
+  }
   ReleaseDC(nullptr, screen);
+}
+void request_paint() {
+  if (!state.double_buffered && state.active_page == state.visual_page &&
+      state.window != nullptr)
+    InvalidateRect(state.window, nullptr, FALSE);
+}
+template <typename Draw>
+void draw_locked(Draw draw) {
+  lock_guard<mutex> guard(state.lock);
+  if (state.surfaces.empty()) return;
+  Graphics graphics(active_surface().dc);
+  configure(graphics);
+  draw(graphics);
+  graphics.Flush(FlushIntentionSync);
+  request_paint();
+}
+void rounded_path(GraphicsPath& path, int left, int top, int right, int bottom,
+                  int radius) {
+  const REAL width = static_cast<REAL>(right - left);
+  const REAL height = static_cast<REAL>(bottom - top);
+  const REAL d = min(static_cast<REAL>(max(0, radius) * 2), min(width, height));
+  if (d <= 0.0f) {
+    path.AddRectangle(RectF(static_cast<REAL>(left), static_cast<REAL>(top), width, height));
+  } else {
+    path.AddArc(static_cast<REAL>(left), static_cast<REAL>(top), d, d, 180, 90);
+    path.AddArc(static_cast<REAL>(right) - d, static_cast<REAL>(top), d, d, 270, 90);
+    path.AddArc(static_cast<REAL>(right) - d, static_cast<REAL>(bottom) - d, d, d, 0, 90);
+    path.AddArc(static_cast<REAL>(left), static_cast<REAL>(bottom) - d, d, d, 90, 90);
+    path.CloseFigure();
+  }
+}
+bool logical_point(int x, int y, POINT& result) {
+  float scale, offset_x, offset_y;
+  transform_values(scale, offset_x, offset_y);
+  if (x < offset_x || y < offset_y || x >= offset_x + state.width * scale ||
+      y >= offset_y + state.height * scale)
+    return false;
+  result.x = static_cast<LONG>((x - offset_x) / scale);
+  result.y = static_cast<LONG>((y - offset_y) / scale);
+  return true;
+}
+void enable_dpi_awareness() {
+  HMODULE user32 = GetModuleHandleW(L"user32.dll");
+  using SetContext = BOOL(WINAPI*)(HANDLE);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+  const auto set_context = reinterpret_cast<SetContext>(
+      GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+  if (set_context != nullptr && set_context(reinterpret_cast<HANDLE>(-4))) return;
+  using SetAware = BOOL(WINAPI*)();
+  const auto set_aware = reinterpret_cast<SetAware>(
+      GetProcAddress(user32, "SetProcessDPIAware"));
+#pragma GCC diagnostic pop
+  if (set_aware != nullptr) set_aware();
+}
+UINT system_dpi() {
+  using GetDpi = UINT(WINAPI*)();
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+  const auto get_dpi = reinterpret_cast<GetDpi>(
+      GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForSystem"));
+#pragma GCC diagnostic pop
+  return get_dpi == nullptr ? 96U : get_dpi();
+}
+void adjust_window_rect_for_dpi(RECT& rect, DWORD style, UINT dpi) {
+  using AdjustForDpi = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+  const auto adjust = reinterpret_cast<AdjustForDpi>(
+      GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi"));
+#pragma GCC diagnostic pop
+  if (adjust != nullptr)
+    adjust(&rect, style, FALSE, 0, dpi);
+  else
+    AdjustWindowRectEx(&rect, style, FALSE, 0);
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
@@ -147,26 +239,42 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(window, &paint);
     lock_guard<mutex> guard(state.lock);
-    if (!state.surfaces.empty()) {
-      BitBlt(dc, 0, 0, state.width, state.height,
+    if (!state.surfaces.empty())
+      BitBlt(dc, 0, 0, state.client_width, state.client_height,
              state.surfaces[static_cast<size_t>(state.visual_page)].dc, 0, 0,
              SRCCOPY);
-    }
     EndPaint(window, &paint);
     return 0;
   }
-  if (message == WM_LBUTTONDOWN) {
-    lock_guard<mutex> guard(state.lock);
-    state.left_clicks.push_back(
-        {static_cast<LONG>(static_cast<short>(LOWORD(lparam))),
-         static_cast<LONG>(static_cast<short>(HIWORD(lparam)))});
+  if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
+    const int width = LOWORD(lparam), height = HIWORD(lparam);
+    if (width > 0 && height > 0) {
+      lock_guard<mutex> guard(state.lock);
+      if (width != state.client_width || height != state.client_height) {
+        create_surfaces(width, height);
+        if (state.ready) state.resized = true;
+      }
+    }
+    InvalidateRect(window, nullptr, FALSE);
     return 0;
   }
-  if (message == WM_MOUSEMOVE) {
+  if (message == WM_DPICHANGED) {
+    const RECT* rect = reinterpret_cast<const RECT*>(lparam);
+    SetWindowPos(window, nullptr, rect->left, rect->top, rect->right - rect->left,
+                 rect->bottom - rect->top, SWP_NOACTIVATE | SWP_NOZORDER);
+    return 0;
+  }
+  if (message == WM_LBUTTONDOWN || message == WM_MOUSEMOVE) {
     lock_guard<mutex> guard(state.lock);
-    state.mouse_position =
-        {static_cast<LONG>(static_cast<short>(LOWORD(lparam))),
-         static_cast<LONG>(static_cast<short>(HIWORD(lparam)))};
+    POINT point{};
+    const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+    const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+    const bool inside = logical_point(x, y, point);
+    if (message == WM_LBUTTONDOWN) {
+      if (inside) state.left_clicks.push_back(point);
+    } else {
+      state.mouse_position = inside ? point : POINT{-1, -1};
+    }
     return 0;
   }
   if (message == WM_CHAR) {
@@ -175,14 +283,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
     return 0;
   }
   if (message == WM_CLOSE) {
-    bool allow_close = true;
+    bool allow_close;
     {
       lock_guard<mutex> guard(state.lock);
       allow_close = state.allow_close;
     }
     if (!allow_close && wparam != 1) return 0;
-    // Nhả khóa trước khi DestroyWindow: hàm này gửi WM_DESTROY đồng bộ,
-    // và handler WM_DESTROY cũng khóa state.lock (khóa lồng sẽ bị treo).
     DestroyWindow(window);
     return 0;
   }
@@ -198,7 +304,6 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
   }
   return DefWindowProcW(window, message, wparam, lparam);
 }
-
 void window_main(string title, int left, int top, bool hidden) {
   const HINSTANCE instance = GetModuleHandleW(nullptr);
   const wchar_t* class_name = L"DIGP_Graphics_Window";
@@ -208,20 +313,22 @@ void window_main(string title, int left, int top, bool hidden) {
   window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
   window_class.lpszClassName = class_name;
   RegisterClassW(&window_class);
-
-  RECT rect{0, 0, state.width, state.height};
-  AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+  const UINT dpi = hidden ? 96U : system_dpi();
+  const int client_width = hidden ? state.width : MulDiv(state.width, dpi, 96);
+  const int client_height = hidden ? state.height : MulDiv(state.height, dpi, 96);
+  RECT rect{0, 0, client_width, client_height};
+  adjust_window_rect_for_dpi(rect, WS_OVERLAPPEDWINDOW, dpi);
   const wstring wide_title = utf8(title.c_str());
-  HWND window = CreateWindowW(class_name, wide_title.c_str(),
-                              WS_OVERLAPPEDWINDOW, left, top,
-                              rect.right - rect.left, rect.bottom - rect.top,
-                              nullptr, nullptr, instance, nullptr);
+  HWND window = CreateWindowW(class_name, wide_title.c_str(), WS_OVERLAPPEDWINDOW,
+      left, top, rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr,
+      instance, nullptr);
   {
     lock_guard<mutex> guard(state.lock);
     state.window = window;
-    create_surfaces();
+    if (state.surfaces.empty()) create_surfaces(client_width, client_height);
     state.shown = !hidden && !state.double_buffered;
     state.ready = true;
+    state.resized = false;
     state.closed = window == nullptr;
   }
   state.condition.notify_all();
@@ -236,90 +343,68 @@ void window_main(string title, int left, int top, bool hidden) {
     DispatchMessageW(&message);
   }
 }
-
-template <typename Draw>
-void draw_locked(Draw draw) {
-  lock_guard<mutex> guard(state.lock);
-  if (state.surfaces.empty()) return;
-  draw(active_surface().dc);
-  request_paint();
+Font make_font() {
+  // BGI's integer scale is far too coarse for UI typography.  Keep body copy
+  // at 15 px and make the next step a true 20 px heading.
+  const REAL size = static_cast<REAL>(state.text_size <= 1
+                                          ? 15
+                                          : 20 + (state.text_size - 2) * 5);
+  const INT style = state.text_font == SEMIBOLD_FONT ? FontStyleBold : FontStyleRegular;
+  return Font(L"Segoe UI", size, style, UnitPixel);
 }
-
-SIZE measure(const char* text) {
-  SIZE size{};
-  if (state.surfaces.empty()) return size;
+SizeF measure_text(const char* text) {
+  if (state.surfaces.empty()) return SizeF();
+  Graphics graphics(active_surface().dc);
+  Font font = make_font();
+  RectF bounds;
   const wstring value = utf8(text);
-  HFONT font = make_font();
-  HGDIOBJ old = SelectObject(active_surface().dc, font);
-  GetTextExtentPoint32W(active_surface().dc, value.c_str(),
-                        static_cast<int>(value.size()), &size);
-  SelectObject(active_surface().dc, old);
-  DeleteObject(font);
-  return size;
+  graphics.MeasureString(value.c_str(), static_cast<INT>(value.size()), &font,
+                         PointF(0.0f, 0.0f), &bounds);
+  return SizeF(bounds.Width, bounds.Height);
 }
-
 }  // namespace
 
 void initwindow(int w, int h, const char* title, int left, int top, bool dbflag,
                 bool closeflag) {
   closegraph();
+  enable_dpi_awareness();
+  if (gdiplus_token == 0) {
+    GdiplusStartupInput input;
+    GdiplusStartup(&gdiplus_token, &input, nullptr);
+  }
   {
     lock_guard<mutex> guard(state.lock);
-    state.width = max(1, w);
-    state.height = max(1, h);
-    state.double_buffered = dbflag;
-    state.allow_close = closeflag;
-    state.hidden = false;
-    state.shown = false;
-    state.ready = false;
-    state.closed = false;
-    state.active_page = dbflag ? 1 : 0;
-    state.visual_page = 0;
-    state.left_clicks.clear();
-    state.mouse_position = {-1, -1};
-    state.keys.clear();
+    state.width = max(1, w); state.height = max(1, h);
+    state.client_width = state.width; state.client_height = state.height;
+    state.double_buffered = dbflag; state.allow_close = closeflag;
+    state.hidden = false; state.shown = false; state.ready = false;
+    state.resized = false; state.closed = false;
+    state.active_page = dbflag ? 1 : 0; state.visual_page = 0;
+    state.left_clicks.clear(); state.mouse_position = {-1, -1}; state.keys.clear();
   }
-  const char* hidden_value = getenv("DIGP_GFX_HIDDEN");
-  const bool hidden = hidden_value != nullptr && string(hidden_value) == "1";
-  {
-    lock_guard<mutex> guard(state.lock);
-    state.hidden = hidden;
-  }
+  const char* value = getenv("DIGP_GFX_HIDDEN");
+  const bool hidden = value != nullptr && string(value) == "1";
+  { lock_guard<mutex> guard(state.lock); state.hidden = hidden; }
   state.window_thread = thread(window_main, title == nullptr ? "Windows BGI" : title,
                                left, top, hidden);
   unique_lock<mutex> guard(state.lock);
   state.condition.wait(guard, [] { return state.ready; });
 }
-
 void closegraph() {
-  HWND window = nullptr;
-  {
-    lock_guard<mutex> guard(state.lock);
-    window = state.window;
-  }
+  HWND window;
+  { lock_guard<mutex> guard(state.lock); window = state.window; }
   if (window != nullptr) PostMessageW(window, WM_CLOSE, 1, 0);
   if (state.window_thread.joinable()) state.window_thread.join();
   lock_guard<mutex> guard(state.lock);
-  for (Surface& surface : state.surfaces) {
-    if (surface.dc != nullptr && surface.old_bitmap != nullptr)
-      SelectObject(surface.dc, surface.old_bitmap);
-    if (surface.bitmap != nullptr) DeleteObject(surface.bitmap);
-    if (surface.dc != nullptr) DeleteDC(surface.dc);
-  }
-  state.surfaces.clear();
-  state.closed = true;
-  state.ready = false;
+  destroy_surfaces(); state.closed = true; state.ready = false;
 }
-
 void cleardevice() {
-  draw_locked([](HDC dc) {
-    RECT bounds{0, 0, state.width, state.height};
-    HBRUSH brush = CreateSolidBrush(palette_color(state.background));
-    FillRect(dc, &bounds, brush);
-    DeleteObject(brush);
-  });
+  lock_guard<mutex> guard(state.lock);
+  if (state.surfaces.empty()) return;
+  RECT bounds{0, 0, state.client_width, state.client_height};
+  HBRUSH brush = CreateSolidBrush(palette_color(state.background));
+  FillRect(active_surface().dc, &bounds, brush); DeleteObject(brush); request_paint();
 }
-
 int getmaxx() { return max(0, state.width - 1); }
 int getmaxy() { return max(0, state.height - 1); }
 void setcolor(int color) { state.color = color; }
@@ -327,250 +412,191 @@ int getcolor() { return state.color; }
 void setbkcolor(int color) { state.background = color; }
 void setfillstyle(int, int color) { state.fill_color = color; }
 void setlinestyle(int style, unsigned, int thickness) {
-  state.line_style = style;
-  state.thickness = max(1, thickness);
+  state.line_style = style; state.thickness = max(1, thickness);
 }
-
 void line(int x1, int y1, int x2, int y2) {
-  draw_locked([=](HDC dc) {
-    select_pen(dc);
-    MoveToEx(dc, x1, y1, nullptr);
-    LineTo(dc, x2, y2);
-    DeleteObject(SelectObject(dc, GetStockObject(BLACK_PEN)));
+  draw_locked([=](Graphics& graphics) {
+    Pen pen(gfx_color(state.color), static_cast<REAL>(state.thickness));
+    pen.SetDashStyle(state.line_style == SOLID_LINE ? DashStyleSolid : DashStyleDash);
+    pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound);
+    graphics.DrawLine(&pen, x1, y1, x2, y2);
   });
 }
-
 void rectangle(int left, int top, int right, int bottom) {
-  draw_locked([=](HDC dc) {
-    select_pen(dc);
-    HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    Rectangle(dc, left, top, right, bottom);
-    SelectObject(dc, old_brush);
-    DeleteObject(SelectObject(dc, GetStockObject(BLACK_PEN)));
+  draw_locked([=](Graphics& graphics) {
+    Pen pen(gfx_color(state.color), static_cast<REAL>(state.thickness));
+    graphics.DrawRectangle(&pen, left, top, right - left, bottom - top);
   });
 }
-
 void bar(int left, int top, int right, int bottom) {
-  draw_locked([=](HDC dc) {
-    RECT bounds{left, top, right, bottom};
-    HBRUSH brush = CreateSolidBrush(palette_color(state.fill_color));
-    FillRect(dc, &bounds, brush);
-    DeleteObject(brush);
+  draw_locked([=](Graphics& graphics) {
+    SolidBrush brush(gfx_color(state.fill_color));
+    graphics.FillRectangle(&brush, left, top, right - left, bottom - top);
   });
 }
-
+void roundrect(int left, int top, int right, int bottom, int radius) {
+  draw_locked([=](Graphics& graphics) {
+    GraphicsPath path;
+    rounded_path(path, left, top, right, bottom, radius);
+    Pen pen(gfx_color(state.color), static_cast<REAL>(state.thickness));
+    graphics.DrawPath(&pen, &path);
+  });
+}
+void fillroundrect_alpha(int left, int top, int right, int bottom, int radius,
+                         int alpha) {
+  draw_locked([=](Graphics& graphics) {
+    GraphicsPath path;
+    rounded_path(path, left, top, right, bottom, radius);
+    SolidBrush brush(gfx_color(state.fill_color, alpha));
+    Pen pen(gfx_color(state.color, alpha), static_cast<REAL>(state.thickness));
+    graphics.FillPath(&brush, &path); graphics.DrawPath(&pen, &path);
+  });
+}
+void fillroundrect(int left, int top, int right, int bottom, int radius) {
+  fillroundrect_alpha(left, top, right, bottom, radius, 255);
+}
 void circle(int x, int y, int radius) {
-  draw_locked([=](HDC dc) {
-    select_pen(dc);
-    HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    Ellipse(dc, x - radius, y - radius, x + radius + 1, y + radius + 1);
-    SelectObject(dc, old_brush);
-    DeleteObject(SelectObject(dc, GetStockObject(BLACK_PEN)));
+  draw_locked([=](Graphics& graphics) {
+    Pen pen(gfx_color(state.color), static_cast<REAL>(state.thickness));
+    graphics.DrawEllipse(&pen, x - radius, y - radius, radius * 2, radius * 2);
   });
 }
-
 void fillellipse(int x, int y, int xradius, int yradius) {
-  draw_locked([=](HDC dc) {
-    select_pen(dc);
-    HBRUSH brush = CreateSolidBrush(palette_color(state.fill_color));
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    Ellipse(dc, x - xradius, y - yradius, x + xradius + 1, y + yradius + 1);
-    SelectObject(dc, old_brush);
-    DeleteObject(brush);
-    DeleteObject(SelectObject(dc, GetStockObject(BLACK_PEN)));
+  draw_locked([=](Graphics& graphics) {
+    Pen pen(gfx_color(state.color), static_cast<REAL>(state.thickness));
+    SolidBrush brush(gfx_color(state.fill_color));
+    graphics.FillEllipse(&brush, x - xradius, y - yradius, xradius * 2, yradius * 2);
+    graphics.DrawEllipse(&pen, x - xradius, y - yradius, xradius * 2, yradius * 2);
   });
 }
-
 void outtextxy(int x, int y, char* text) {
-  draw_locked([=](HDC dc) {
+  draw_locked([=](Graphics& graphics) {
     const wstring value = utf8(text);
-    HFONT font = make_font();
-    HGDIOBJ old_font = SelectObject(dc, font);
-    SetTextColor(dc, palette_color(state.color));
-    SetBkMode(dc, TRANSPARENT);
-    SIZE size{};
-    GetTextExtentPoint32W(dc, value.c_str(), static_cast<int>(value.size()),
-                          &size);
-    int draw_x = x;
-    int draw_y = y;
-    if (state.horizontal == CENTER_TEXT) draw_x -= size.cx / 2;
-    if (state.horizontal == RIGHT_TEXT) draw_x -= size.cx;
-    if (state.vertical == CENTER_TEXT) draw_y -= size.cy / 2;
-    if (state.vertical == BOTTOM_TEXT) draw_y -= size.cy;
-    TextOutW(dc, draw_x, draw_y, value.c_str(), static_cast<int>(value.size()));
-    SelectObject(dc, old_font);
-    DeleteObject(font);
+    Font font = make_font(); RectF bounds;
+    graphics.MeasureString(value.c_str(), static_cast<INT>(value.size()), &font,
+                           PointF(0.0f, 0.0f), &bounds);
+    REAL draw_x = static_cast<REAL>(x), draw_y = static_cast<REAL>(y);
+    if (state.horizontal == CENTER_TEXT) draw_x -= bounds.Width * 0.5f;
+    if (state.horizontal == RIGHT_TEXT) draw_x -= bounds.Width;
+    if (state.vertical == CENTER_TEXT) draw_y -= bounds.Height * 0.5f;
+    if (state.vertical == BOTTOM_TEXT) draw_y -= bounds.Height;
+    SolidBrush brush(gfx_color(state.color));
+    StringFormat format(StringFormat::GenericTypographic());
+    format.SetFormatFlags(format.GetFormatFlags() | StringFormatFlagsNoWrap);
+    graphics.DrawString(value.c_str(), static_cast<INT>(value.size()), &font,
+                        PointF(draw_x, draw_y), &format, &brush);
   });
 }
-
-void settextstyle(int, int direction, int charsize) {
-  state.text_direction = direction;
+void settextstyle(int font, int direction, int charsize) {
+  state.text_font = font; state.text_direction = direction;
   state.text_size = max(1, charsize);
 }
 void settextjustify(int horizontal, int vertical) {
-  state.horizontal = horizontal;
-  state.vertical = vertical;
+  state.horizontal = horizontal; state.vertical = vertical;
 }
 int textwidth(char* text) {
   lock_guard<mutex> guard(state.lock);
-  return measure(text).cx;
+  return static_cast<int>(measure_text(text).Width + 0.5f);
 }
 int textheight(char* text) {
   lock_guard<mutex> guard(state.lock);
-  return measure(text).cy;
+  return static_cast<int>(measure_text(text).Height + 0.5f);
 }
 void delay(int milliseconds) {
   this_thread::sleep_for(chrono::milliseconds(max(0, milliseconds)));
 }
 int kbhit() {
-  {
-    lock_guard<mutex> guard(state.lock);
-    if (state.closed || !state.keys.empty()) return 1;
-  }
+  { lock_guard<mutex> guard(state.lock); if (state.closed || !state.keys.empty()) return 1; }
   return _kbhit() ? 1 : 0;
 }
 int getch() {
   while (true) {
-    {
-      lock_guard<mutex> guard(state.lock);
+    { lock_guard<mutex> guard(state.lock);
       if (state.closed) return 27;
-      if (!state.keys.empty()) {
-        const int key = state.keys.front();
-        state.keys.pop_front();
-        return key;
-      }
+      if (!state.keys.empty()) { const int key = state.keys.front(); state.keys.pop_front(); return key; }
     }
     if (_kbhit()) return _getch();
     this_thread::sleep_for(chrono::milliseconds(10));
   }
 }
-
 bool ismouseclick(int kind) {
   if (kind != WM_LBUTTONDOWN) return false;
-  lock_guard<mutex> guard(state.lock);
-  return !state.left_clicks.empty();
+  lock_guard<mutex> guard(state.lock); return !state.left_clicks.empty();
 }
 void getmouseclick(int kind, int& x, int& y) {
-  x = -1;
-  y = -1;
-  if (kind != WM_LBUTTONDOWN) return;
-  lock_guard<mutex> guard(state.lock);
-  if (state.left_clicks.empty()) return;
-  const POINT point = state.left_clicks.front();
-  state.left_clicks.pop_front();
-  x = point.x;
-  y = point.y;
+  x = -1; y = -1; if (kind != WM_LBUTTONDOWN) return;
+  lock_guard<mutex> guard(state.lock); if (state.left_clicks.empty()) return;
+  const POINT point = state.left_clicks.front(); state.left_clicks.pop_front();
+  x = point.x; y = point.y;
 }
 void clearmouseclick(int kind) {
   if (kind != WM_LBUTTONDOWN) return;
-  lock_guard<mutex> guard(state.lock);
-  state.left_clicks.clear();
+  lock_guard<mutex> guard(state.lock); state.left_clicks.clear();
 }
-int mousex() {
-  lock_guard<mutex> guard(state.lock);
-  return state.mouse_position.x;
-}
-int mousey() {
-  lock_guard<mutex> guard(state.lock);
-  return state.mouse_position.y;
-}
-
+int mousex() { lock_guard<mutex> guard(state.lock); return state.mouse_position.x; }
+int mousey() { lock_guard<mutex> guard(state.lock); return state.mouse_position.y; }
 void setactivepage(int page) {
-  lock_guard<mutex> guard(state.lock);
-  state.active_page = max(0, min(1, page));
+  lock_guard<mutex> guard(state.lock); state.active_page = max(0, min(1, page));
 }
 void setvisualpage(int page) {
-  HWND window = nullptr;
-  bool show = false;
-  {
-    lock_guard<mutex> guard(state.lock);
-    state.visual_page = max(0, min(1, page));
-    window = state.window;
+  HWND window; bool show;
+  { lock_guard<mutex> guard(state.lock);
+    state.visual_page = max(0, min(1, page)); window = state.window;
     if (window != nullptr) InvalidateRect(window, nullptr, FALSE);
     show = window != nullptr && !state.hidden && !state.shown;
     if (show) state.shown = true;
   }
-  if (show) {
-    ShowWindow(window, SW_SHOW);
-    UpdateWindow(window);
-  }
+  if (show) { ShowWindow(window, SW_SHOW); UpdateWindow(window); }
 }
 void swapbuffers() {
-  HWND window = nullptr;
-  bool show = false;
-  {
-    lock_guard<mutex> guard(state.lock);
-    state.visual_page = state.active_page;
-    state.active_page = 1 - state.active_page;
+  HWND window; bool show;
+  { lock_guard<mutex> guard(state.lock);
+    state.visual_page = state.active_page; state.active_page = 1 - state.active_page;
     window = state.window;
     if (window != nullptr) InvalidateRect(window, nullptr, FALSE);
     show = window != nullptr && !state.hidden && !state.shown;
     if (show) state.shown = true;
   }
-  if (show) {
-    ShowWindow(window, SW_SHOW);
-    UpdateWindow(window);
-  }
+  if (show) { ShowWindow(window, SW_SHOW); UpdateWindow(window); }
 }
-
 void writeimagefile(const char* file, int left, int top, int right, int bottom) {
   if (file == nullptr) file = "output.bmp";
-  lock_guard<mutex> guard(state.lock);
-  state.last_write_ok = false;
+  lock_guard<mutex> guard(state.lock); state.last_write_ok = false;
   if (state.surfaces.empty()) return;
-  left = max(0, left);
-  top = max(0, top);
-  right = min(state.width - 1, right);
-  bottom = min(state.height - 1, bottom);
-  if (right < left || bottom < top) return;
+  const int source_width = state.hidden ? state.width : state.client_width;
+  const int source_height = state.hidden ? state.height : state.client_height;
+  left = max(0, left); top = max(0, top); right = min(source_width - 1, right);
+  bottom = min(source_height - 1, bottom); if (right < left || bottom < top) return;
   GdiFlush();
-  const int width = right - left + 1;
-  const int height = bottom - top + 1;
+  const int width = right - left + 1, height = bottom - top + 1;
   const int stride = (width * 3 + 3) & ~3;
   const uint32_t image_size = static_cast<uint32_t>(stride * height);
-  BITMAPFILEHEADER file_header{};
-  file_header.bfType = 0x4d42;
+  BITMAPFILEHEADER file_header{}; file_header.bfType = 0x4d42;
   file_header.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
   file_header.bfSize = file_header.bfOffBits + image_size;
-  BITMAPINFOHEADER info{};
-  info.biSize = sizeof(info);
-  info.biWidth = width;
-  info.biHeight = height;
-  info.biPlanes = 1;
-  info.biBitCount = 24;
-  info.biCompression = BI_RGB;
-  info.biSizeImage = image_size;
-  ofstream output(filesystem::u8path(file), ios::binary);
-  if (!output) return;
+  BITMAPINFOHEADER info{}; info.biSize = sizeof(info); info.biWidth = width;
+  info.biHeight = height; info.biPlanes = 1; info.biBitCount = 24;
+  info.biCompression = BI_RGB; info.biSizeImage = image_size;
+  ofstream output(filesystem::u8path(file), ios::binary); if (!output) return;
   output.write(reinterpret_cast<const char*>(&file_header), sizeof(file_header));
   output.write(reinterpret_cast<const char*>(&info), sizeof(info));
   vector<unsigned char> row(static_cast<size_t>(stride));
-  const Surface& surface =
-      state.surfaces[static_cast<size_t>(state.visual_page)];
+  const Surface& surface = state.surfaces[static_cast<size_t>(state.visual_page)];
   for (int y = bottom; y >= top; --y) {
     fill(row.begin(), row.end(), 0);
     for (int x = 0; x < width; ++x) {
-      const uint32_t pixel =
-          surface.pixels[static_cast<size_t>(y * state.width + left + x)];
+      const uint32_t pixel = surface.pixels[static_cast<size_t>(y * state.client_width + left + x)];
       row[static_cast<size_t>(x * 3)] = static_cast<unsigned char>(pixel);
-      row[static_cast<size_t>(x * 3 + 1)] =
-          static_cast<unsigned char>(pixel >> 8);
-      row[static_cast<size_t>(x * 3 + 2)] =
-          static_cast<unsigned char>(pixel >> 16);
+      row[static_cast<size_t>(x * 3 + 1)] = static_cast<unsigned char>(pixel >> 8);
+      row[static_cast<size_t>(x * 3 + 2)] = static_cast<unsigned char>(pixel >> 16);
     }
-    output.write(reinterpret_cast<const char*>(row.data()), stride);
-    if (!output) return;
+    output.write(reinterpret_cast<const char*>(row.data()), stride); if (!output) return;
   }
-  output.close();
-  state.last_write_ok = static_cast<bool>(output);
+  output.close(); state.last_write_ok = static_cast<bool>(output);
 }
-
-bool gfx_last_write_ok() {
-  lock_guard<mutex> guard(state.lock);
-  return state.last_write_ok;
-}
-
-bool gfx_window_closed() {
-  lock_guard<mutex> guard(state.lock);
-  return state.closed;
+bool gfx_last_write_ok() { lock_guard<mutex> guard(state.lock); return state.last_write_ok; }
+bool gfx_window_closed() { lock_guard<mutex> guard(state.lock); return state.closed; }
+bool gfx_consume_resized() {
+  lock_guard<mutex> guard(state.lock); const bool value = state.resized;
+  state.resized = false; return value;
 }

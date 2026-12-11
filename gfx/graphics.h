@@ -28,6 +28,7 @@
 #define BOTTOM_TEXT 0
 #define TOP_TEXT 2
 #define DEFAULT_FONT 0
+#define SEMIBOLD_FONT 1
 
 #ifndef WM_LBUTTONDOWN
 #define WM_LBUTTONDOWN 0x0201
@@ -52,6 +53,12 @@ void setlinestyle(int style, unsigned pattern, int thickness);
 void line(int x1, int y1, int x2, int y2);
 void rectangle(int left, int top, int right, int bottom);
 void bar(int left, int top, int right, int bottom);
+// DIGP extensions: anti-aliased rounded rectangles in logical coordinates.
+// fillroundrect uses the current fill color and outlines with the current color.
+void roundrect(int left, int top, int right, int bottom, int radius);
+void fillroundrect(int left, int top, int right, int bottom, int radius);
+void fillroundrect_alpha(int left, int top, int right, int bottom, int radius,
+                         int alpha);
 void circle(int x, int y, int radius);
 void fillellipse(int x, int y, int xradius, int yradius);
 void outtextxy(int x, int y, char* text);
@@ -74,3 +81,5 @@ void writeimagefile(const char* file = NULL, int left = 0, int top = 0,
                     int right = INT_MAX, int bottom = INT_MAX);
 bool gfx_last_write_ok();
 bool gfx_window_closed();
+// DIGP extension: returns true once after the client surface is recreated.
+bool gfx_consume_resized();

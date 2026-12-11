@@ -25,14 +25,25 @@ namespace {
 
 constexpr int WINDOW_WIDTH = 1100;
 constexpr int WINDOW_HEIGHT = 720;
-constexpr int TOOLBAR_BOTTOM = 49;
-constexpr int GRAPH_LEFT = 35;
-constexpr int GRAPH_TOP = 45;
-constexpr int GRAPH_RIGHT = 760;
-constexpr int GRAPH_BOTTOM = 650;
-constexpr int PANEL_LEFT = 790;
-constexpr int NODE_RADIUS = 16;
-constexpr int BACKGROUND = COLOR(250, 250, 250);
+constexpr int TOOLBAR_BOTTOM = 55;
+constexpr int GRAPH_LEFT = 32;
+constexpr int GRAPH_TOP = 82;
+constexpr int GRAPH_RIGHT = 748;
+constexpr int GRAPH_BOTTOM = 638;
+constexpr int PANEL_LEFT = 780;
+constexpr int NODE_RADIUS = 18;
+constexpr int BACKGROUND = COLOR(244, 246, 251);
+constexpr int CARD = COLOR(255, 255, 255);
+constexpr int SHADOW = COLOR(227, 232, 240);
+constexpr int DIVIDER = COLOR(229, 233, 240);
+constexpr int PRIMARY = COLOR(37, 99, 235);
+constexpr int PRIMARY_HOVER = COLOR(29, 78, 216);
+constexpr int PRIMARY_TINT = COLOR(219, 234, 254);
+constexpr int TEXT = COLOR(31, 41, 55);
+constexpr int SECONDARY = COLOR(107, 114, 128);
+constexpr int ROUTE_RED = COLOR(220, 38, 38);
+constexpr int START_GREEN = COLOR(22, 163, 74);
+constexpr int AMBER = COLOR(245, 158, 11);
 
 struct Rect {
   int left;
@@ -53,17 +64,17 @@ struct ToolbarItem {
 
 const vector<ToolbarItem>& toolbar_items() {
   static const vector<ToolbarItem> items = {
-      {GuiMode::data, "Dữ liệu", {8, 7, 111, 41}},
-      {GuiMode::places, "Địa điểm", {119, 7, 232, 41}},
-      {GuiMode::route, "Tìm lộ trình", {240, 7, 389, 41}},
-      {GuiMode::demo, "Minh họa", {397, 7, 506, 41}}};
+      {GuiMode::data, "Dữ liệu", {385, 10, 475, 45}},
+      {GuiMode::places, "Địa điểm", {483, 10, 585, 45}},
+      {GuiMode::route, "Tìm lộ trình", {593, 10, 725, 45}},
+      {GuiMode::demo, "Minh họa", {733, 10, 831, 45}}};
   return items;
 }
 
-const Rect RESET_BUTTON{514, 7, 613, 41};
-const Rect EXIT_BUTTON{621, 7, 704, 41};
-const Rect COMPUTE_BUTTON{806, 573, 945, 608};
-const Rect CLEAR_BUTTON{953, 573, 1082, 608};
+const Rect RESET_BUTTON{839, 10, 932, 45};
+const Rect EXIT_BUTTON{1002, 10, 1084, 45};
+const Rect COMPUTE_BUTTON{796, 573, 938, 610};
+const Rect CLEAR_BUTTON{946, 573, 1074, 610};
 const Rect PREVIOUS_BUTTON{802, 671, 886, 706};
 const Rect NEXT_BUTTON{892, 671, 981, 706};
 const Rect SKIP_BUTTON{987, 671, 1088, 706};
@@ -79,15 +90,64 @@ void reset_text() {
   settextjustify(LEFT_TEXT, TOP_TEXT);
 }
 
-void draw_button(const Rect& bounds, const string& label, bool active,
-                 bool hovered = false) {
-  const int fill = active ? COLOR(45, 105, 175)
-                          : hovered ? COLOR(220, 233, 248) : WHITE;
+void centered_text(int x, int y, const string& text) {
+  const int width = textwidth(const_cast<char*>(text.c_str()));
+  const int height = textheight(const_cast<char*>(text.c_str()));
+  settextjustify(LEFT_TEXT, TOP_TEXT);
+  text_at(x - width / 2, y - height / 2, text);
+}
+
+void fitted_centered_text(const Rect& bounds, const string& text,
+                          int font = SEMIBOLD_FONT, int max_size = 2) {
+  const int available = bounds.right - bounds.left - 20;
+  int size = max_size;
+  settextstyle(font, 0, size);
+  while (size > 1 && textwidth(const_cast<char*>(text.c_str())) > available) {
+    --size;
+    settextstyle(font, 0, size);
+  }
+  centered_text((bounds.left + bounds.right) / 2,
+                (bounds.top + bounds.bottom) / 2, text);
+  reset_text();
+}
+
+void rounded_fill(const Rect& bounds, int fill, int outline, int radius = 12) {
   setfillstyle(SOLID_FILL, fill);
-  setcolor(active ? COLOR(30, 80, 145) : COLOR(150, 165, 185));
-  bar(bounds.left, bounds.top, bounds.right, bounds.bottom);
-  rectangle(bounds.left, bounds.top, bounds.right, bounds.bottom);
-  setcolor(active ? WHITE : COLOR(35, 60, 95));
+  setcolor(outline);
+  setlinestyle(SOLID_LINE, 0, 1);
+  fillroundrect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius);
+}
+
+void shadow_card(const Rect& bounds, int radius = 12) {
+  rounded_fill({bounds.left + 2, bounds.top + 3, bounds.right + 2,
+                bounds.bottom + 3}, SHADOW, SHADOW, radius);
+  rounded_fill(bounds, CARD, CARD, radius);
+}
+
+int draw_chip(int x, int y, const string& label, int fill, int color,
+              int outline) {
+  reset_text();
+  const int width = textwidth(const_cast<char*>(label.c_str())) + 18;
+  rounded_fill({x, y, x + width, y + 24}, fill, outline, 12);
+  setcolor(color);
+  settextjustify(CENTER_TEXT, CENTER_TEXT);
+  text_at(x + width / 2, y + 12, label);
+  reset_text();
+  return width;
+}
+
+void draw_button(const Rect& bounds, const string& label, bool active,
+                 bool hovered = false, bool primary = false) {
+  const bool exit = bounds.left == EXIT_BUTTON.left;
+  const bool primary_action = bounds.left == COMPUTE_BUTTON.left;
+  const bool filled = active || primary_action || primary;
+  const int fill = filled ? (hovered ? PRIMARY_HOVER : PRIMARY)
+                          : hovered ? PRIMARY_TINT : CARD;
+  const int outline = filled ? fill : exit ? ROUTE_RED
+                                      : COLOR(148, 163, 184);
+  rounded_fill(bounds, fill, outline,
+               (bounds.bottom - bounds.top) / 2);
+  setcolor(filled ? WHITE : exit ? ROUTE_RED : hovered ? PRIMARY_HOVER : TEXT);
   settextjustify(CENTER_TEXT, CENTER_TEXT);
   text_at((bounds.left + bounds.right) / 2,
           (bounds.top + bounds.bottom) / 2, label);
@@ -95,10 +155,14 @@ void draw_button(const Rect& bounds, const string& label, bool active,
 }
 
 void draw_toolbar(GuiMode mode, int hover_x, int hover_y) {
-  setfillstyle(SOLID_FILL, COLOR(237, 242, 249));
+  setfillstyle(SOLID_FILL, CARD);
   bar(0, 0, WINDOW_WIDTH, TOOLBAR_BOTTOM);
-  setcolor(COLOR(175, 188, 205));
-  line(0, TOOLBAR_BOTTOM, WINDOW_WIDTH, TOOLBAR_BOTTOM);
+  setfillstyle(SOLID_FILL, SHADOW);
+  bar(0, TOOLBAR_BOTTOM, WINDOW_WIDTH, TOOLBAR_BOTTOM + 3);
+  setcolor(TEXT);
+  settextstyle(SEMIBOLD_FONT, 0, 1);
+  text_at(16, 18, "DIGP · Lộ trình chi phí thấp nhất");
+  reset_text();
   for (const ToolbarItem& item : toolbar_items())
     draw_button(item.bounds, item.label, item.mode == mode,
                 item.bounds.contains(hover_x, hover_y));
@@ -106,18 +170,13 @@ void draw_toolbar(GuiMode mode, int hover_x, int hover_y) {
               RESET_BUTTON.contains(hover_x, hover_y));
   draw_button(EXIT_BUTTON, "Thoát", false,
               EXIT_BUTTON.contains(hover_x, hover_y));
-  setcolor(COLOR(80, 90, 105));
-  text_at(732, 17, "DIGP");
 }
 
 void draw_panel(const string& title) {
-  setfillstyle(SOLID_FILL, COLOR(245, 248, 252));
-  bar(PANEL_LEFT, TOOLBAR_BOTTOM + 1, WINDOW_WIDTH, WINDOW_HEIGHT);
-  setcolor(COLOR(190, 198, 210));
-  line(PANEL_LEFT, TOOLBAR_BOTTOM, PANEL_LEFT, WINDOW_HEIGHT);
-  setcolor(COLOR(25, 55, 95));
-  settextstyle(DEFAULT_FONT, 0, 2);
-  text_at(PANEL_LEFT + 16, 60, title);
+  shadow_card({PANEL_LEFT, 64, WINDOW_WIDTH - 16, WINDOW_HEIGHT - 16});
+  setcolor(TEXT);
+  settextstyle(SEMIBOLD_FONT, 0, 2);
+  text_at(PANEL_LEFT + 16, 76, title);
   reset_text();
 }
 
@@ -185,24 +244,23 @@ void draw_selection_nodes(const Graph& graph, int selected, int source,
     int fill = COLOR(255, 238, 185);
     int outline = COLOR(235, 135, 20);
     if (static_cast<int>(i) == source) {
-      fill = LIGHTGREEN;
-      outline = GREEN;
+      fill = COLOR(220, 252, 231);
+      outline = START_GREEN;
     } else if (static_cast<int>(i) == target) {
-      fill = LIGHTRED;
-      outline = RED;
+      fill = COLOR(254, 226, 226);
+      outline = ROUTE_RED;
     }
     setfillstyle(SOLID_FILL, fill);
     setcolor(outline);
     setlinestyle(SOLID_LINE, 0, static_cast<int>(i) == selected ? 4 : 2);
     fillellipse(point.first, point.second, NODE_RADIUS, NODE_RADIUS);
     if (is_via) {
-      setcolor(COLOR(255, 135, 0));
+      setcolor(AMBER);
       setlinestyle(SOLID_LINE, 0, 3);
       circle(point.first, point.second, NODE_RADIUS + 5);
     }
     setcolor(BLACK);
-    settextjustify(CENTER_TEXT, CENTER_TEXT);
-    text_at(point.first, point.second, graph.nodes[i].id);
+    centered_text(point.first, point.second, graph.nodes[i].id);
     reset_text();
   }
   setlinestyle(SOLID_LINE, 0, 1);
@@ -211,8 +269,7 @@ void draw_selection_nodes(const Graph& graph, int selected, int source,
 void draw_graph_area(const Graph& graph, int selected, int source, int target,
                      const vector<int>& via,
                      const optional<Itinerary>& itinerary) {
-  setfillstyle(SOLID_FILL, BACKGROUND);
-  bar(0, TOOLBAR_BOTTOM + 1, PANEL_LEFT - 1, WINDOW_HEIGHT);
+  shadow_card({16, 64, PANEL_LEFT - 16, WINDOW_HEIGHT - 16});
   const Mapping mapping = mapping_for(graph);
   const vector<int> empty_path;
   const vector<int>& path = itinerary ? itinerary->path : empty_path;
@@ -223,8 +280,8 @@ void draw_graph_area(const Graph& graph, int selected, int source, int target,
       const bool incident = selected >= 0 &&
                             (static_cast<int>(u) == selected || v == selected);
       const bool route_edge = path_edge(path, static_cast<int>(u), v);
-      setcolor(route_edge ? RED : incident ? COLOR(235, 135, 20)
-                                           : COLOR(170, 176, 185));
+      setcolor(route_edge ? ROUTE_RED : incident ? AMBER
+                                                : COLOR(203, 213, 225));
       setlinestyle(SOLID_LINE, 0, route_edge ? 4 : incident ? 3 : 1);
       const auto from = node_point(graph, mapping, static_cast<int>(u));
       const auto to = node_point(graph, mapping, v);
@@ -232,9 +289,9 @@ void draw_graph_area(const Graph& graph, int selected, int source, int target,
       const string weight = short_cost(edge.second);
       const int x = (from.first + to.first) / 2;
       const int y = (from.second + to.second) / 2;
-      setfillstyle(SOLID_FILL, BACKGROUND);
-      bar(x - 14, y - 8, x + 14, y + 8);
-      setcolor(route_edge ? RED : COLOR(75, 80, 90));
+      rounded_fill({x - 16, y - 9, x + 16, y + 9}, CARD,
+                   COLOR(203, 213, 225), 8);
+      setcolor(route_edge ? ROUTE_RED : SECONDARY);
       settextjustify(CENTER_TEXT, CENTER_TEXT);
       text_at(x, y, weight);
       reset_text();
@@ -245,27 +302,27 @@ void draw_graph_area(const Graph& graph, int selected, int source, int target,
   for (size_t i = 0; i < graph.nodes.size(); ++i) {
     const auto point = node_point(graph, mapping, static_cast<int>(i));
     int fill = WHITE;
-    int outline = COLOR(45, 55, 70);
+    int outline = COLOR(51, 65, 85);
     if (static_cast<int>(i) == source) {
-      fill = LIGHTGREEN;
-      outline = GREEN;
+      fill = COLOR(220, 252, 231);
+      outline = START_GREEN;
     } else if (static_cast<int>(i) == target) {
-      fill = LIGHTRED;
-      outline = RED;
+      fill = COLOR(254, 226, 226);
+      outline = ROUTE_RED;
     } else if (find(via.begin(), via.end(), static_cast<int>(i)) != via.end()) {
-      fill = COLOR(255, 238, 185);
-      outline = COLOR(235, 135, 20);
+      fill = COLOR(255, 251, 235);
+      outline = AMBER;
     } else if (static_cast<int>(i) == selected) {
-      fill = COLOR(255, 238, 185);
-      outline = COLOR(235, 135, 20);
+      fill = PRIMARY_TINT;
+      outline = PRIMARY;
     }
     setfillstyle(SOLID_FILL, fill);
     setcolor(outline);
     setlinestyle(SOLID_LINE, 0, static_cast<int>(i) == selected ? 4 : 2);
     fillellipse(point.first, point.second, NODE_RADIUS, NODE_RADIUS);
-    setcolor(BLACK);
-    settextjustify(CENTER_TEXT, CENTER_TEXT);
-    text_at(point.first, point.second, graph.nodes[i].id);
+    setcolor(TEXT);
+    settextstyle(SEMIBOLD_FONT, 0, 1);
+    centered_text(point.first, point.second, graph.nodes[i].id);
     reset_text();
   }
   setlinestyle(SOLID_LINE, 0, 1);
@@ -323,14 +380,14 @@ void clear_route(AppState& state) {
 void draw_data_panel(const AppState& state) {
   draw_panel("Dữ liệu");
   setcolor(COLOR(70, 75, 85));
-  text_at(PANEL_LEFT + 16, 91, "Chọn bộ dữ liệu trong data/:");
-  int y = 121;
+  text_at(PANEL_LEFT + 16, 108, "Chọn bộ dữ liệu trong data/:");
+  int y = 138;
   for (const DataSource& source : state.data_sources) {
     const bool active = filesystem::path(source.edges_file).filename() ==
                         filesystem::path(state.edges_file).filename();
     if (active) {
-      setfillstyle(SOLID_FILL, COLOR(220, 235, 252));
-      bar(PANEL_LEFT + 8, y - 4, WINDOW_WIDTH - 10, y + 22);
+      rounded_fill({PANEL_LEFT + 8, y - 4, WINDOW_WIDTH - 24, y + 22},
+                   PRIMARY_TINT, PRIMARY_TINT, 9);
     }
     setcolor(active ? COLOR(25, 85, 155) : COLOR(55, 65, 80));
     text_at(PANEL_LEFT + 18, y, (active ? "● " : "  ") + source.name);
@@ -353,31 +410,42 @@ constexpr size_t PLACE_ROWS = 20;
 void draw_places_panel(const AppState& state, int hover_x, int hover_y) {
   draw_panel("Địa điểm");
   setcolor(COLOR(70, 75, 85));
-  text_at(PANEL_LEFT + 16, 91, "Mã / tên / bậc");
+  text_at(PANEL_LEFT + 16, 108, "Mã / tên");
   const size_t begin = state.place_page * PLACE_ROWS;
   const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
-  int y = 116;
+  int y = 132;
   for (size_t i = begin; i < end; ++i) {
     const Rect row{PANEL_LEFT + 7, y - 3, WINDOW_WIDTH - 9, y + 22};
     const bool active = static_cast<int>(i) == state.selected_place;
     if (active || row.contains(hover_x, hover_y)) {
-      setfillstyle(SOLID_FILL, active ? COLOR(255, 235, 190)
-                                     : COLOR(229, 238, 249));
-      bar(row.left, row.top, row.right, row.bottom);
+      rounded_fill(row, active ? PRIMARY_TINT : COLOR(248, 250, 252),
+                   active ? PRIMARY_TINT : COLOR(248, 250, 252), 8);
     }
     const Node& node = state.graph.nodes[i];
-    string label = node.id;
-    if (!node.name.empty() && node.name != node.id) label += " - " + node.name;
-    label += "  (" + to_string(state.graph.adj[i].size()) + ")";
     setcolor(active ? COLOR(165, 85, 0) : COLOR(55, 65, 80));
-    text_at(PANEL_LEFT + 14, y, label);
-    y += 27;
+    settextstyle(SEMIBOLD_FONT, 0, 1);
+    text_at(PANEL_LEFT + 14, y, node.id);
+    const int code_width = textwidth(const_cast<char*>(node.id.c_str()));
+    reset_text();
+    setcolor(active ? COLOR(165, 85, 0) : SECONDARY);
+    if (!node.name.empty() && node.name != node.id)
+      text_at(PANEL_LEFT + 20 + code_width, y, node.name);
+    const string degree = "bậc " + to_string(state.graph.adj[i].size());
+    const int chip_width = textwidth(const_cast<char*>(degree.c_str())) + 16;
+    rounded_fill({WINDOW_WIDTH - 18 - chip_width, y - 3,
+                  WINDOW_WIDTH - 18, y + 20}, COLOR(241, 245, 249),
+                 COLOR(226, 232, 240), 11);
+    setcolor(SECONDARY);
+    fitted_centered_text({WINDOW_WIDTH - 18 - chip_width, y - 3,
+                          WINDOW_WIDTH - 18, y + 20}, degree,
+                         DEFAULT_FONT, 1);
+    y += 26;
   }
   const size_t pages = max<size_t>(1, (state.graph.nodes.size() + PLACE_ROWS - 1) /
                                         PLACE_ROWS);
-  draw_button(PAGE_PREVIOUS, "◀", false,
+  draw_button(PAGE_PREVIOUS, "◀ Trước", false,
               PAGE_PREVIOUS.contains(hover_x, hover_y));
-  draw_button(PAGE_NEXT, "▶", false, PAGE_NEXT.contains(hover_x, hover_y));
+  draw_button(PAGE_NEXT, "Sau ▶", false, PAGE_NEXT.contains(hover_x, hover_y));
   setcolor(COLOR(70, 75, 85));
   settextjustify(CENTER_TEXT, CENTER_TEXT);
   text_at(935, 682, to_string(state.place_page + 1) + "/" + to_string(pages));
@@ -418,23 +486,38 @@ string gui_edge_unit(const Graph& graph) {
 
 void draw_route_panel(const AppState& state, int hover_x, int hover_y) {
   draw_panel("Tìm lộ trình");
-  setcolor(COLOR(55, 65, 80));
-  text_at(PANEL_LEFT + 16, 92, "Lựa chọn:");
-  text_at(PANEL_LEFT + 20, 114, "Bắt đầu: " + node_name(state, state.source));
-  text_at(PANEL_LEFT + 20, 136, "Đích: " + node_name(state, state.target));
-  string via_text = "Điểm ghé: ";
-  if (state.via.empty()) via_text += "—";
-  for (size_t i = 0; i < state.via.size(); ++i) {
-    if (i != 0) via_text += ", ";
-    via_text += node_name(state, state.via[i]);
+  setcolor(SECONDARY);
+  text_at(PANEL_LEFT + 16, 108, "Lựa chọn:");
+  int chip_x = PANEL_LEFT + 16;
+  chip_x += draw_chip(chip_x, 127, "Bắt đầu: " + node_name(state, state.source),
+                      COLOR(220, 252, 231), START_GREEN, COLOR(187, 247, 208)) + 6;
+  draw_chip(chip_x, 127, "Đích: " + node_name(state, state.target),
+            COLOR(254, 226, 226), ROUTE_RED, COLOR(254, 202, 202));
+  chip_x = PANEL_LEFT + 16;
+  if (state.via.empty()) {
+    draw_chip(chip_x, 158, "Điểm ghé: —", COLOR(255, 251, 235),
+              COLOR(180, 83, 9), COLOR(253, 230, 138));
+  } else {
+    int chip_y = 158;
+    for (size_t i = 0; i < state.via.size(); ++i) {
+      const string label = "Qua: " + node_name(state, state.via[i]);
+      const int width = textwidth(const_cast<char*>(label.c_str())) + 18;
+      if (chip_x + width > WINDOW_WIDTH - 24) {
+        chip_x = PANEL_LEFT + 16;
+        chip_y += 29;
+      }
+      chip_x += draw_chip(chip_x, chip_y, label, COLOR(255, 251, 235),
+                          COLOR(180, 83, 9), COLOR(253, 230, 138)) + 5;
+    }
   }
-  text_at(PANEL_LEFT + 20, 158, via_text);
 
   if (state.itinerary) {
     const vector<long long> costs = gui_leg_costs(state);
-    setcolor(COLOR(25, 55, 95));
-    text_at(PANEL_LEFT + 16, 184, "Các chặng:");
-    int y = 206;
+    setcolor(TEXT);
+    settextstyle(SEMIBOLD_FONT, 0, 1);
+    text_at(PANEL_LEFT + 16, 204, "Các chặng:");
+    reset_text();
+    int y = 226;
     setcolor(COLOR(55, 65, 80));
     for (size_t i = 1; i < state.itinerary->order.size(); ++i) {
       text_at(PANEL_LEFT + 20, y,
@@ -477,15 +560,18 @@ void draw_route_panel(const AppState& state, int hover_x, int hover_y) {
     text_at(PANEL_LEFT + 20, y,
             "Đơn vị trên cạnh: " + gui_edge_unit(state.graph));
     y += 28;
-    setcolor(COLOR(180, 35, 35));
-    settextstyle(DEFAULT_FONT, 0, 2);
-    text_at(PANEL_LEFT + 18, y,
-            "Tổng: " + format_vnd(state.itinerary->cost) + " đồng");
-    reset_text();
+    const Rect total_box{PANEL_LEFT + 14, y - 6, WINDOW_WIDTH - 28, y + 38};
+    rounded_fill(total_box,
+                 PRIMARY_TINT, PRIMARY_TINT, 10);
+    setcolor(PRIMARY_HOVER);
+    fitted_centered_text(total_box,
+                         "Tổng: " + format_vnd(state.itinerary->cost) + " đồng");
   }
   if (!state.message.empty()) {
-    setcolor(COLOR(180, 35, 35));
-    text_at(PANEL_LEFT + 16, 510, state.message);
+    rounded_fill({PANEL_LEFT + 14, 505, WINDOW_WIDTH - 26, 548},
+                 COLOR(255, 251, 235), COLOR(253, 230, 138), 9);
+    setcolor(COLOR(180, 83, 9));
+    text_at(PANEL_LEFT + 24, 518, state.message);
   }
   draw_button(COMPUTE_BUTTON, "Tính lộ trình", false,
               COMPUTE_BUTTON.contains(hover_x, hover_y));
@@ -502,22 +588,18 @@ void draw_demo_controls(const AppState& state, int hover_x, int hover_y) {
     text_at(PANEL_LEFT + 18, 102, "Hãy tìm lộ trình trước");
     return;
   }
-  setfillstyle(SOLID_FILL, COLOR(237, 242, 249));
-  bar(PANEL_LEFT, 660, WINDOW_WIDTH, WINDOW_HEIGHT);
-  setcolor(COLOR(175, 188, 205));
-  line(PANEL_LEFT, 660, WINDOW_WIDTH, 660);
+  rounded_fill({PANEL_LEFT + 8, 655, WINDOW_WIDTH - 10, 712}, CARD, DIVIDER, 12);
   draw_button(PREVIOUS_BUTTON, "◀ Trước", false,
               PREVIOUS_BUTTON.contains(hover_x, hover_y));
   draw_button(NEXT_BUTTON, "Tiếp ▶", false,
-              NEXT_BUTTON.contains(hover_x, hover_y));
+              NEXT_BUTTON.contains(hover_x, hover_y), true);
   draw_button(SKIP_BUTTON, "Bỏ qua", false,
               SKIP_BUTTON.contains(hover_x, hover_y));
-  setcolor(COLOR(70, 75, 85));
-  text_at(716, 681, to_string(state.demo_frame + 1) + "/" +
-                         to_string(demo_frame_count(*state.itinerary, state.trace)));
 }
 
 void draw_app(const AppState& state, int hover_x, int hover_y) {
+  setbkcolor(BACKGROUND);
+  cleardevice();
   if (state.mode == GuiMode::demo && state.itinerary)
     draw_demo_frame(state.graph, *state.itinerary, state.trace,
                     state.demo_frame);
@@ -563,14 +645,14 @@ int hover_id(const AppState& state, int x, int y) {
   } else if (state.mode == GuiMode::places) {
     if (PAGE_PREVIOUS.contains(x, y)) return 30;
     if (PAGE_NEXT.contains(x, y)) return 31;
-    int row_y = 116;
+    int row_y = 132;
     const size_t begin = state.place_page * PLACE_ROWS;
     const size_t end = min(state.graph.nodes.size(), begin + PLACE_ROWS);
     for (size_t i = begin; i < end; ++i) {
       if (Rect{PANEL_LEFT + 7, row_y - 3, WINDOW_WIDTH - 9, row_y + 22}
               .contains(x, y))
         return 2000 + static_cast<int>(i);
-      row_y += 27;
+      row_y += 26;
     }
   } else if (state.mode == GuiMode::route) {
     if (COMPUTE_BUTTON.contains(x, y)) return 40;
@@ -744,7 +826,7 @@ void run_gui(Graph& graph, string& edges_file, string& nodes_file,
   int old_hover_y = -1;
   int old_hover_id = -1;
   while (!gfx_window_closed()) {
-    bool redraw = false;
+    bool redraw = gfx_consume_resized();
     if (ismouseclick(WM_LBUTTONDOWN)) {
       int x = -1;
       int y = -1;

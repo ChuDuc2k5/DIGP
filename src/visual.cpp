@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -20,13 +21,26 @@ namespace {
 
 constexpr int WINDOW_WIDTH = 1100;
 constexpr int WINDOW_HEIGHT = 720;
-constexpr int GRAPH_LEFT = 35;
-constexpr int GRAPH_TOP = 45;
-constexpr int GRAPH_RIGHT = 760;
-constexpr int GRAPH_BOTTOM = 650;
-constexpr int PANEL_LEFT = 790;
-constexpr int NODE_RADIUS = 16;
-constexpr int GRAPH_BACKGROUND = COLOR(250, 250, 250);
+constexpr int GRAPH_LEFT = 32;
+constexpr int GRAPH_TOP = 82;
+constexpr int GRAPH_RIGHT = 748;
+constexpr int GRAPH_BOTTOM = 638;
+constexpr int PANEL_LEFT = 780;
+constexpr int NODE_RADIUS = 18;
+constexpr int GRAPH_BACKGROUND = COLOR(244, 246, 251);
+constexpr int CARD = COLOR(255, 255, 255);
+constexpr int SHADOW = COLOR(227, 232, 240);
+constexpr int DIVIDER = COLOR(229, 233, 240);
+constexpr int PRIMARY = COLOR(37, 99, 235);
+constexpr int PRIMARY_TINT = COLOR(219, 234, 254);
+constexpr int TEXT = COLOR(31, 41, 55);
+constexpr int SECONDARY = COLOR(107, 114, 128);
+constexpr int ROUTE_RED = COLOR(220, 38, 38);
+constexpr int START_GREEN = COLOR(22, 163, 74);
+constexpr int REQUIRED_AMBER = COLOR(245, 158, 11);
+constexpr int FRONTIER = COLOR(250, 204, 21);
+constexpr int SETTLED = COLOR(34, 197, 94);
+constexpr int PREV_TREE = COLOR(99, 102, 241);
 
 enum class LegendMode { none, dijkstra, route };
 
@@ -90,6 +104,47 @@ void reset_text() {
   settextjustify(LEFT_TEXT, TOP_TEXT);
 }
 
+void centered_text(int x, int y, const string& value) {
+  const int width = textwidth(const_cast<char*>(value.c_str()));
+  const int height = textheight(const_cast<char*>(value.c_str()));
+  settextjustify(LEFT_TEXT, TOP_TEXT);
+  text_at(x - width / 2, y - height / 2, value);
+}
+
+struct Rect {
+  int left;
+  int top;
+  int right;
+  int bottom;
+};
+
+void fitted_centered_text(const Rect& bounds, const string& value,
+                          int font = SEMIBOLD_FONT, int max_size = 2) {
+  int size = max_size;
+  settextstyle(font, 0, size);
+  while (size > 1 && textwidth(const_cast<char*>(value.c_str())) >
+                         bounds.right - bounds.left - 20) {
+    --size;
+    settextstyle(font, 0, size);
+  }
+  centered_text((bounds.left + bounds.right) / 2,
+                (bounds.top + bounds.bottom) / 2, value);
+  reset_text();
+}
+
+void rounded_fill(const Rect& bounds, int fill, int outline, int radius = 12) {
+  setfillstyle(SOLID_FILL, fill);
+  setcolor(outline);
+  setlinestyle(SOLID_LINE, 0, 1);
+  fillroundrect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius);
+}
+
+void shadow_card(const Rect& bounds, int radius = 12) {
+  rounded_fill({bounds.left + 2, bounds.top + 3, bounds.right + 2,
+                bounds.bottom + 3}, SHADOW, SHADOW, radius);
+  rounded_fill(bounds, CARD, CARD, radius);
+}
+
 string short_cost(long long cost) {
   if (cost >= INF) return "∞";
   if (costs_in_thousands) return to_string(cost / 1000);
@@ -124,13 +179,6 @@ bool path_edge(const vector<int>& path, size_t edge_count, int u, int v) {
       return true;
   return false;
 }
-
-struct Rect {
-  int left;
-  int top;
-  int right;
-  int bottom;
-};
 
 bool rectangles_overlap(const Rect& a, const Rect& b) {
   return a.left <= b.right && a.right >= b.left &&
@@ -184,25 +232,23 @@ Rect weight_label_rect(const Graph& graph, size_t u, int v,
 }
 
 void draw_panel_frame(const string& title) {
-  setfillstyle(SOLID_FILL, COLOR(245, 248, 252));
-  bar(PANEL_LEFT, 0, WINDOW_WIDTH, WINDOW_HEIGHT);
-  setcolor(COLOR(190, 198, 210));
-  setlinestyle(SOLID_LINE, 0, 1);
-  line(PANEL_LEFT, 0, PANEL_LEFT, WINDOW_HEIGHT);
-  setcolor(COLOR(25, 55, 95));
-  settextstyle(DEFAULT_FONT, 0, 2);
-  text_at(PANEL_LEFT + 18, 18, title);
+  shadow_card({PANEL_LEFT, 16, WINDOW_WIDTH - 16, WINDOW_HEIGHT - 16});
+  setcolor(TEXT);
+  settextstyle(SEMIBOLD_FONT, 0, 2);
+  text_at(PANEL_LEFT + 18, 28, title);
   reset_text();
 }
 
 void legend_dot(int& x, int y, int fill, const string& label,
                 int outline = DARKGRAY) {
+  const int width = textwidth(const_cast<char*>(label.c_str())) + 32;
+  rounded_fill({x - 8, y - 4, x + width, y + 20}, CARD, DIVIDER, 12);
   setfillstyle(SOLID_FILL, fill);
   setcolor(outline);
   fillellipse(x, y + 7, 6, 6);
   setcolor(BLACK);
   text_at(x + 11, y, label);
-  x += 27 + textwidth(const_cast<char*>(label.c_str()));
+  x += width + 8;
 }
 
 void draw_legend(LegendMode mode) {
@@ -211,24 +257,24 @@ void draw_legend(LegendMode mode) {
   int x = 35;
   reset_text();
   if (mode == LegendMode::dijkstra) {
-    legend_dot(x, y, LIGHTGREEN, "Đã chốt");
-    legend_dot(x, y, YELLOW, "Biên");
+    legend_dot(x, y, SETTLED, "Đã chốt");
+    legend_dot(x, y, FRONTIER, "Biên");
     legend_dot(x, y, WHITE, "Chưa tới");
-    setcolor(LIGHTBLUE);
+    setcolor(PREV_TREE);
     setlinestyle(SOLID_LINE, 0, 3);
     line(x, y + 7, x + 19, y + 7);
     setcolor(BLACK);
     text_at(x + 24, y, "Cây prev");
   } else {
-    setcolor(RED);
+    setcolor(ROUTE_RED);
     setlinestyle(SOLID_LINE, 0, 4);
     line(x, y + 7, x + 20, y + 7);
     setcolor(BLACK);
     text_at(x + 25, y, "Cạnh lộ trình");
     x += 130;
-    legend_dot(x, y, WHITE, "Điểm bắt buộc", COLOR(255, 135, 0));
-    legend_dot(x, y, LIGHTGREEN, "Bắt đầu", GREEN);
-    legend_dot(x, y, LIGHTRED, "Đích", RED);
+    legend_dot(x, y, WHITE, "Điểm bắt buộc", REQUIRED_AMBER);
+    legend_dot(x, y, START_GREEN, "Bắt đầu", START_GREEN);
+    legend_dot(x, y, ROUTE_RED, "Đích", ROUTE_RED);
   }
   setlinestyle(SOLID_LINE, 0, 1);
 }
@@ -239,7 +285,7 @@ void draw_edges(const Graph& graph, const GraphHighlight& highlight) {
       (void)weight;
       if (v < 0 || static_cast<size_t>(v) <= u) continue;
       const bool tree = tree_edge(highlight, static_cast<int>(u), v);
-      setcolor(tree ? LIGHTBLUE : COLOR(165, 170, 178));
+      setcolor(tree ? PREV_TREE : COLOR(203, 213, 225));
       setlinestyle(SOLID_LINE, 0, tree ? 3 : 1);
       line(map_x(graph.nodes[u]), map_y(graph.nodes[u]),
            map_x(graph.nodes[static_cast<size_t>(v)]),
@@ -251,7 +297,7 @@ void draw_edges(const Graph& graph, const GraphHighlight& highlight) {
 
 void draw_route_edges(const Graph& graph, const vector<int>& path,
                       size_t edge_count, int width = 4) {
-  setcolor(RED);
+  setcolor(ROUTE_RED);
   setlinestyle(SOLID_LINE, 0, width);
   const size_t limit = min(edge_count + 1, path.size());
   for (size_t i = 1; i < limit; ++i) {
@@ -266,15 +312,15 @@ void draw_nodes(const Graph& graph, const GraphHighlight& highlight) {
   for (size_t i = 0; i < graph.nodes.size(); ++i) {
     const Node& node = graph.nodes[i];
     int fill = WHITE;
-    if (is_settled(highlight, i)) fill = LIGHTGREEN;
-    else if (is_frontier(highlight, i)) fill = YELLOW;
+    if (is_settled(highlight, i)) fill = SETTLED;
+    else if (is_frontier(highlight, i)) fill = FRONTIER;
     setfillstyle(SOLID_FILL, fill);
-    setcolor(COLOR(45, 55, 70));
+    setcolor(COLOR(51, 65, 85));
     setlinestyle(SOLID_LINE, 0, 2);
     fillellipse(map_x(node), map_y(node), NODE_RADIUS, NODE_RADIUS);
-    setcolor(BLACK);
-    settextjustify(CENTER_TEXT, CENTER_TEXT);
-    text_at(map_x(node), map_y(node), node.id);
+    setcolor(TEXT);
+    settextstyle(SEMIBOLD_FONT, 0, 1);
+    centered_text(map_x(node), map_y(node), node.id);
     if (!highlight.dist.empty()) {
       settextjustify(CENTER_TEXT, TOP_TEXT);
       setcolor(COLOR(35, 60, 110));
@@ -301,11 +347,9 @@ void draw_weight_labels(const Graph& graph, const vector<int>& route_path = {},
       const int y = (map_y(graph.nodes[u]) +
                      map_y(graph.nodes[static_cast<size_t>(v)])) / 2;
       const int half_width = textwidth(const_cast<char*>(label.c_str())) / 2 + 5;
-      setfillstyle(SOLID_FILL, GRAPH_BACKGROUND);
-      setcolor(on_route ? LIGHTRED : COLOR(205, 210, 218));
-      bar(x - half_width, y - 9, x + half_width, y + 9);
-      rectangle(x - half_width, y - 9, x + half_width, y + 9);
-      setcolor(on_route ? RED : COLOR(70, 75, 85));
+      rounded_fill({x - half_width, y - 9, x + half_width, y + 9}, CARD,
+                   COLOR(203, 213, 225), 8);
+      setcolor(on_route ? ROUTE_RED : SECONDARY);
       text_at(x, y, label);
       if (on_route) text_at(x + 1, y, label);
     }
@@ -375,24 +419,36 @@ void draw_tag(const Graph& graph, int anchor, const string& label, int color) {
          cy + static_cast<int>(lround(NODE_RADIUS * leader_dy / leader_length)),
          closest_x, closest_y);
   }
-  setfillstyle(SOLID_FILL, color == GREEN ? COLOR(220, 247, 226)
-                                         : COLOR(255, 229, 229));
-  setcolor(color);
-  bar(best.left, best.top, best.right, best.bottom);
-  rectangle(best.left, best.top, best.right, best.bottom);
-  text_at(best.left + 6, best.top + 4, label);
+  const bool start = color == GREEN;
+  const int accent = start ? START_GREEN : ROUTE_RED;
+  rounded_fill(best, start ? COLOR(220, 252, 231) : COLOR(254, 226, 226),
+               accent, height / 2);
+  setcolor(accent);
+  fitted_centered_text(best, label, SEMIBOLD_FONT, 1);
 }
 
 void draw_order_marks(const Graph& graph, const Itinerary& itinerary) {
   for (size_t i = 0; i < itinerary.order.size(); ++i) {
     const Node& node = graph.nodes[static_cast<size_t>(itinerary.order[i])];
-    if (i > 0 && i + 1 < itinerary.order.size()) {
-      setcolor(COLOR(255, 135, 0));
+    const bool start = i == 0;
+    const bool target = i + 1 == itinerary.order.size();
+    if (start || target) {
+      const int marker = start ? START_GREEN : ROUTE_RED;
+      setfillstyle(SOLID_FILL, marker);
+      setcolor(marker);
+      setlinestyle(SOLID_LINE, 0, 2);
+      fillellipse(map_x(node), map_y(node), NODE_RADIUS, NODE_RADIUS);
+      setcolor(WHITE);
+      settextstyle(SEMIBOLD_FONT, 0, 1);
+      centered_text(map_x(node), map_y(node), node.id);
+      reset_text();
+    } else {
+      setcolor(REQUIRED_AMBER);
       setlinestyle(SOLID_LINE, 0, 3);
       circle(map_x(node), map_y(node), NODE_RADIUS + 5);
     }
-    setfillstyle(SOLID_FILL, RED);
-    setcolor(RED);
+    setfillstyle(SOLID_FILL, ROUTE_RED);
+    setcolor(ROUTE_RED);
     fillellipse(map_x(node) + 15, map_y(node) - 15, 9, 9);
     setcolor(WHITE);
     settextjustify(CENTER_TEXT, CENTER_TEXT);
@@ -415,6 +471,7 @@ void draw_graph_layers(const Graph& graph, const GraphHighlight& highlight,
                        int route_width = 4) {
   configure_graph_view(graph);
   cleardevice();
+  shadow_card({16, 16, PANEL_LEFT - 16, WINDOW_HEIGHT - 16});
   draw_edges(graph, highlight);
   if (!route_path.empty())
     draw_route_edges(graph, route_path, route_edges, route_width);
@@ -424,13 +481,17 @@ void draw_graph_layers(const Graph& graph, const GraphHighlight& highlight,
   draw_legend(legend);
 }
 
-bool wait_step() {
+bool wait_step(const function<void()>& redraw = {}) {
   if (gfx_window_closed()) return false;
   if (hidden_mode()) return true;
   while (true) {
-    const int key = getch();
-    if (key == 27) return false;
-    if (key == ' ' || key == 13) return true;
+    if (gfx_consume_resized() && redraw) redraw();
+    if (kbhit()) {
+      const int key = getch();
+      if (key == 27) return false;
+      if (key == ' ' || key == 13) return true;
+    }
+    delay(15);
   }
 }
 
@@ -515,7 +576,7 @@ void draw_permutation_page(const Graph& graph, const PlanTrace& trace,
   setcolor(DARKGRAY);
   text_at(PANEL_LEFT + 205, 22,
           to_string(page + 1) + "/" + to_string(page_count));
-  int y = gui_layout ? 98 : 58;
+  int y = gui_layout ? 148 : 58;
   const size_t end = min(trace.permutations.size(), (page + 1) * items_per_page);
   for (size_t i = page * items_per_page; i < end; ++i) {
     const PermutationEval& item = trace.permutations[i];
@@ -596,11 +657,13 @@ void draw_route_panel(const Graph& graph, const Itinerary& itinerary,
       to_string(itinerary.path.empty() ? 0 : itinerary.path.size() - 1));
   y += 22;
   text_at(PANEL_LEFT + 18, y, "Đơn vị trên cạnh: " + edge_unit());
-  setcolor(COLOR(180, 35, 35));
-  settextstyle(DEFAULT_FONT, 0, 2);
-  text_at(PANEL_LEFT + 18, min(y + 34, 640),
-          "Tổng: " + format_vnd(itinerary.cost) + " đồng");
-  reset_text();
+  const int total_top = min(y + 30, 626);
+  const Rect total_box{PANEL_LEFT + 14, total_top, WINDOW_WIDTH - 28,
+                       total_top + 44};
+  rounded_fill(total_box, PRIMARY_TINT, PRIMARY_TINT, 10);
+  setcolor(COLOR(29, 78, 216));
+  fitted_centered_text(total_box,
+                       "Tổng: " + format_vnd(itinerary.cost) + " đồng");
 }
 
 vector<long long> route_leg_costs(const Graph& graph,
@@ -659,19 +722,24 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
   }
 
   y += 7;
-  setfillstyle(SOLID_FILL, COLOR(224, 234, 247));
-  setcolor(COLOR(150, 165, 185));
-  bar(PANEL_LEFT + 7, y, WINDOW_WIDTH - 8, y + 19);
-  rectangle(PANEL_LEFT + 7, y, WINDOW_WIDTH - 8, y + 19);
+  constexpr int table_left = PANEL_LEFT + 8;
+  constexpr int vertex_x = table_left + 10;
+  constexpr int dist_x = PANEL_LEFT + 132;
+  constexpr int prev_x = PANEL_LEFT + 236;
+  constexpr int table_right = WINDOW_WIDTH - 9;
+  rounded_fill({table_left, y, table_right, y + 24}, PRIMARY_TINT,
+               COLOR(191, 210, 235), 8);
   setcolor(COLOR(25, 55, 95));
-  text_at(PANEL_LEFT + 12, y + 3, "Đỉnh");
-  text_at(PANEL_LEFT + 75, y + 3,
-          costs_in_thousands ? "dist (nghìn đ)" : "dist (đồng)");
-  text_at(PANEL_LEFT + 236, y + 3, "prev");
-  y += 20;
+  settextstyle(SEMIBOLD_FONT, 0, 1);
+  text_at(vertex_x, y + 4, "Đỉnh");
+  text_at(dist_x, y + 4, "dist");
+  text_at(prev_x, y + 4, "prev");
+  reset_text();
+  y += 26;
 
   vector<bool> settled(step.dist.size(), false);
   size_t settled_order = 0;
+  size_t table_row = 0;
   for (size_t order = 0; order <= step_index && order < run.steps.size();
        ++order) {
     const int vertex = run.steps[order].settled;
@@ -680,36 +748,39 @@ void draw_dijkstra_panel(const Graph& graph, const DijkstraResult& run,
       continue;
     settled[static_cast<size_t>(vertex)] = true;
     ++settled_order;
-    if (vertex == step.settled) {
-      setfillstyle(SOLID_FILL, COLOR(255, 244, 190));
-      bar(PANEL_LEFT + 8, y, WINDOW_WIDTH - 9, y + 16);
-    }
+    const int row_fill = vertex == step.settled
+        ? COLOR(255, 244, 190)
+        : table_row % 2 == 0 ? WHITE : COLOR(248, 250, 252);
+    rounded_fill({table_left, y, table_right, y + 19}, row_fill, row_fill, 5);
     setcolor(vertex == step.settled ? COLOR(145, 85, 0)
                                     : COLOR(55, 65, 80));
-    text_at(PANEL_LEFT + 12, y + 1,
+    text_at(vertex_x, y + 2,
             to_string(settled_order) + ". " +
                 graph.nodes[static_cast<size_t>(vertex)].id);
-    text_at(PANEL_LEFT + 75, y + 1,
+    text_at(dist_x, y + 2,
             short_cost(step.dist[static_cast<size_t>(vertex)]));
     const int predecessor = step.prev[static_cast<size_t>(vertex)];
-    text_at(PANEL_LEFT + 236, y + 1,
+    text_at(prev_x, y + 2,
             predecessor < 0
                 ? "—" : graph.nodes[static_cast<size_t>(predecessor)].id);
-    y += 17;
+    y += 20;
+    ++table_row;
   }
   for (size_t vertex = 0; vertex < step.dist.size(); ++vertex) {
     if (settled[vertex] || step.dist[vertex] >= INF) continue;
-    setfillstyle(SOLID_FILL, COLOR(255, 248, 190));
-    bar(PANEL_LEFT + 8, y, WINDOW_WIDTH - 9, y + 16);
+    const int row_fill = table_row % 2 == 0
+        ? COLOR(255, 251, 235) : COLOR(254, 246, 218);
+    rounded_fill({table_left, y, table_right, y + 19}, row_fill, row_fill, 5);
     setcolor(COLOR(145, 105, 0));
-    text_at(PANEL_LEFT + 12, y + 1,
+    text_at(vertex_x, y + 2,
             graph.nodes[vertex].id + " (biên)");
-    text_at(PANEL_LEFT + 75, y + 1, short_cost(step.dist[vertex]));
+    text_at(dist_x, y + 2, short_cost(step.dist[vertex]));
     const int predecessor = step.prev[vertex];
-    text_at(PANEL_LEFT + 236, y + 1,
+    text_at(prev_x, y + 2,
             predecessor < 0
                 ? "—" : graph.nodes[static_cast<size_t>(predecessor)].id);
-    y += 17;
+    y += 20;
+    ++table_row;
   }
   if (!final_state) {
     setcolor(DARKGRAY);
@@ -736,7 +807,7 @@ void draw_selection(const Graph& graph, int source, int target,
   clearmouseclick(WM_LBUTTONDOWN);
   draw_graph_layers(graph, {}, LegendMode::none);
   for (const int vertex : via) {
-    setcolor(COLOR(255, 135, 0));
+    setcolor(REQUIRED_AMBER);
     setlinestyle(SOLID_LINE, 0, 3);
     circle(map_x(graph.nodes[static_cast<size_t>(vertex)]),
            map_y(graph.nodes[static_cast<size_t>(vertex)]), NODE_RADIUS + 5);
@@ -832,7 +903,18 @@ bool animate_dijkstra(const Graph& graph, const DijkstraResult& run,
     draw_dijkstra_panel(graph, run, step_index, previous, false);
     present_graphics();
     previous = step.dist;
-    if (!wait_step()) {
+    if (gfx_consume_resized()) {
+      draw_graph_layers(graph, {settled, step.dist, step.prev},
+                        LegendMode::dijkstra);
+      draw_dijkstra_panel(graph, run, step_index, previous, false);
+      present_graphics();
+    }
+    if (!wait_step([&] {
+          draw_graph_layers(graph, {settled, step.dist, step.prev},
+                            LegendMode::dijkstra);
+          draw_dijkstra_panel(graph, run, step_index, previous, false);
+          present_graphics();
+        })) {
       clearmouseclick(WM_LBUTTONDOWN);
       return false;
     }
@@ -846,10 +928,11 @@ bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
   configure_graph_view(graph);
   if (gfx_window_closed()) return false;
   cleardevice();
+  shadow_card({24, 20, WINDOW_WIDTH - 24, WINDOW_HEIGHT - 16});
   const vector<int> vertices = matrix_vertices(trace);
   const size_t count = vertices.size();
-  setcolor(COLOR(25, 55, 95));
-  settextstyle(DEFAULT_FONT, 0, 2);
+  setcolor(TEXT);
+  settextstyle(SEMIBOLD_FONT, 0, 2);
   text_at(42, 28, "Bảng 2 - Ma trận khoảng cách");
   reset_text();
   setcolor(COLOR(70, 75, 85));
@@ -872,9 +955,9 @@ bool show_distance_matrix(const Graph& graph, const PlanTrace& trace) {
           if (winner->order[leg - 1] == from && winner->order[leg] == to)
             used = true;
       }
-      setfillstyle(SOLID_FILL, header ? COLOR(224, 234, 247)
-                                     : used ? COLOR(255, 226, 226) : WHITE);
-      setcolor(COLOR(150, 165, 185));
+      setfillstyle(SOLID_FILL, header ? PRIMARY_TINT
+                                     : used ? COLOR(254, 226, 226) : WHITE);
+      setcolor(COLOR(203, 213, 225));
       bar(x1, y1, x1 + cell_width, y1 + cell_height);
       rectangle(x1, y1, x1 + cell_width, y1 + cell_height);
       string value;
@@ -921,7 +1004,14 @@ bool show_permutations(const Graph& graph, const PlanTrace& trace,
     }
     draw_permutation_page(graph, trace, best, page);
     present_graphics();
-    if (!wait_step()) {
+    if (gfx_consume_resized()) {
+      draw_permutation_page(graph, trace, best, page);
+      present_graphics();
+    }
+    if (!wait_step([&] {
+          draw_permutation_page(graph, trace, best, page);
+          present_graphics();
+        })) {
       clearmouseclick(WM_LBUTTONDOWN);
       return false;
     }
@@ -952,11 +1042,22 @@ bool animate_route(const Graph& graph, const Itinerary& itinerary) {
           clearmouseclick(WM_LBUTTONDOWN);
           return false;
         }
+        if (gfx_consume_resized()) {
+          draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
+                            leg_ends[shown], &itinerary);
+          draw_route_panel(graph, itinerary, leg_costs);
+          present_graphics();
+        }
         delay(15);
       }
     }
   }
-  const bool result = hidden_mode() ? !gfx_window_closed() : wait_step();
+  const bool result = hidden_mode() ? !gfx_window_closed() : wait_step([&] {
+    draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
+                      leg_ends.back(), &itinerary);
+    draw_route_panel(graph, itinerary, leg_costs);
+    present_graphics();
+  });
   clearmouseclick(WM_LBUTTONDOWN);
   return result;
 }
@@ -1012,13 +1113,22 @@ size_t demo_frame_count(const Itinerary& itinerary, const PlanTrace& trace) {
 }
 
 void draw_demo_header(size_t frame, size_t count, const string& phase) {
-  setfillstyle(SOLID_FILL, COLOR(245, 248, 252));
-  bar(PANEL_LEFT + 1, 50, WINDOW_WIDTH, 94);
-  setcolor(COLOR(25, 55, 95));
-  text_at(PANEL_LEFT + 16, 54,
+  // This overlay turns the legacy algorithm panel into the same padded card
+  // used by the main GUI without disturbing the table drawn below it.
+  rounded_fill({PANEL_LEFT, 64, WINDOW_WIDTH - 16, 140}, CARD, CARD, 12);
+  setcolor(TEXT);
+  settextstyle(SEMIBOLD_FONT, 0, 2);
+  text_at(PANEL_LEFT + 16, 76, phase);
+  reset_text();
+  setcolor(SECONDARY);
+  text_at(PANEL_LEFT + 16, 108,
           "Khung " + to_string(frame + 1) + "/" + to_string(count));
-  setcolor(COLOR(55, 65, 80));
-  text_at(PANEL_LEFT + 16, 74, phase);
+  const int progress_left = PANEL_LEFT + 16;
+  const int progress_right = WINDOW_WIDTH - 32;
+  rounded_fill({progress_left, 130, progress_right, 136}, DIVIDER, DIVIDER, 3);
+  const int progress = progress_left + static_cast<int>(
+      (progress_right - progress_left) * (frame + 1) / max<size_t>(1, count));
+  rounded_fill({progress_left, 130, progress, 136}, PRIMARY, PRIMARY, 3);
 }
 
 void draw_demo_frame(const Graph& graph, const Itinerary& itinerary,
@@ -1042,7 +1152,7 @@ void draw_demo_frame(const Graph& graph, const Itinerary& itinerary,
       const DijkstraStep& step = run.steps[step_index];
       draw_graph_layers(graph, {settled, step.dist, step.prev},
                         LegendMode::dijkstra);
-      draw_dijkstra_panel(graph, run, step_index, previous, true, 45);
+      draw_dijkstra_panel(graph, run, step_index, previous, true, 90);
       const string source = run_index < trace.sources.size()
           ? graph.nodes[static_cast<size_t>(trace.sources[run_index])].id : "?";
       draw_demo_header(frame, frame_count,
@@ -1061,7 +1171,7 @@ void draw_demo_frame(const Graph& graph, const Itinerary& itinerary,
     const int count = static_cast<int>(vertices.size());
     const int cell = count == 0 ? 34 : min(38, 268 / (count + 1));
     const int left = PANEL_LEFT + 10;
-    const int top = 105;
+    const int top = 150;
     for (int row = 0; row <= count; ++row) {
       for (int column = 0; column <= count; ++column) {
         const int x = left + column * cell;
@@ -1108,7 +1218,7 @@ void draw_demo_frame(const Graph& graph, const Itinerary& itinerary,
   const size_t shown = min(frame - cursor, leg_ends.size() - 1);
   draw_graph_layers(graph, {}, LegendMode::route, itinerary.path,
                     leg_ends[shown], &itinerary);
-  draw_route_panel(graph, itinerary, leg_costs, 45);
+  draw_route_panel(graph, itinerary, leg_costs, 90);
   draw_demo_header(frame, frame_count, "Lộ trình");
 }
 
@@ -1120,6 +1230,8 @@ void select_route_in_window(const Graph& graph) {
   string message;
   draw_selection(graph, source, target, via, message);
   while (true) {
+    if (gfx_consume_resized())
+      draw_selection(graph, source, target, via, message);
     if (ismouseclick(WM_LBUTTONDOWN)) {
       int x = -1;
       int y = -1;
