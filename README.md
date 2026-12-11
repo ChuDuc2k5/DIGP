@@ -1,5 +1,19 @@
 # DIGP — Lộ trình du lịch chi phí thấp nhất
 
+## Dữ liệu đầu vào
+
+Chương trình hỗ trợ hai dạng dữ liệu cạnh CSV:
+
+- `u,v,cost_vnd`: chi phí được ghi trực tiếp bằng VND; dùng cùng tệp nút có
+  tiêu đề `id,name,x,y` qua `load_graph(nodes_csv, edges_csv)`.
+- `source,target,weight`: `weight` là số nghìn VND và được nhân với 1000 khi
+  nạp. Dạng này dùng được với `load_graph`, hoặc dùng riêng qua
+  `load_edges_only(edges_csv)`; khi đó mã địa điểm được tạo theo thứ tự xuất
+  hiện đầu tiên, tên bằng mã và tọa độ được tự động bố trí.
+
+Tệp `data/dataset.csv` là bộ dữ liệu chính dạng chỉ-cạnh, gồm 24 địa điểm và
+53 cạnh vô hướng. Có thể nạp trực tiếp bằng `load_edges_only` để vẽ đồ thị.
+
 DIGP là chương trình C++17 tìm hành trình có chi phí thấp nhất trên đồ thị vô
 hướng của các địa điểm du lịch. Người dùng chọn điểm đầu, điểm cuối và tối đa
 5 địa điểm bắt buộc phải đi qua. Phiên bản hiện tại chỉ cung cấp bộ khung dự án;
