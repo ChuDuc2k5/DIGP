@@ -162,8 +162,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam,
     return 0;
   }
   if (message == WM_CLOSE) {
-    lock_guard<mutex> guard(state.lock);
-    if (!state.allow_close && wparam != 1) return 0;
+    bool allow_close = true;
+    {
+      lock_guard<mutex> guard(state.lock);
+      allow_close = state.allow_close;
+    }
+    if (!allow_close && wparam != 1) return 0;
+    // Nhả khóa trước khi DestroyWindow: hàm này gửi WM_DESTROY đồng bộ,
+    // và handler WM_DESTROY cũng khóa state.lock (khóa lồng sẽ bị treo).
     DestroyWindow(window);
     return 0;
   }

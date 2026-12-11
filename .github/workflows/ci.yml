@@ -64,6 +64,7 @@ jobs:
           if ($script:failed) { exit 1 }
           exit 0
       - name: Create graphics snapshots
+        timeout-minutes: 3
         shell: pwsh
         run: |
           & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot build/route.bmp
