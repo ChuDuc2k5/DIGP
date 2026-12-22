@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show compiler version
+        run: g++ --version
+      - name: Build
+        run: bash build.sh
+      - name: Run tests
+        run: ./build/tests
+      - name: Run benchmark
+        run: ./build/bench --csv build/bench_linux.csv | tee build/bench_linux.md
+      - name: Upload benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-linux
+          path: |
+            build/bench_*.csv
+            build/bench_*.md
+      - name: Check console CLI
+        run: |
+          ./build/route --edges missing.csv --help --bad | grep -q "Cách dùng:"
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --trace | grep -q "43.000"
+          ./build/route --edges data/dataset.csv --from DA --to BHH --via SG,NB | grep -q "76.000"
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_isolated_nodes.csv --from A --to D --via E >/dev/null
+          status=$?
+          set -e
+          test "$status" -eq 1
+          set +e
+          ./build/route --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from X --to D >/dev/null 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 2
+
+  windows:
+    runs-on: windows-latest
+    env:
+      DIGP_GFX_HIDDEN: 1
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: build.bat
+      - name: Run tests
+        run: build\tests.exe
+      - name: Run benchmark
+        shell: pwsh
+        run: |
+          ./build/bench.exe --csv build/bench_windows.csv | Tee-Object -FilePath build/bench_windows.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-windows
+          path: |
+            build/bench_*.csv
+            build/bench_*.md
+      - name: Check console CLI
+        shell: pwsh
+        run: |
+          function Run-Case($name, [string[]]$cliArgs, $expectCode, $expectText) {
+            $out = & ./build/route.exe @cliArgs 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            if ($code -ne $expectCode -or ($expectText -and -not $out.Contains($expectText))) {
+              $flat = ($out -replace "`r?`n", ' | ')
+              if ($flat.Length -gt 1500) { $flat = $flat.Substring(0, 1500) }
+              Write-Output "::error title=$name::exit=$code expected=$expectCode output=$flat"
+              $script:failed = $true
+            }
+          }
+          $script:failed = $false
+          Run-Case 'help-anywhere' @('--edges','missing.csv','--help','--bad') 0 'Cách dùng:'
+          Run-Case 'fig1-BC' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','A','--to','D','--via','B,C','--trace') 0 '43.000'
+          Run-Case 'dataset' @('--edges','data/dataset.csv','--from','DA','--to','BHH','--via','SG,NB') 0 '76.000'
+          Run-Case 'isolated' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_isolated_nodes.csv','--from','A','--to','D','--via','E') 1 $null
+          Run-Case 'unknown' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','X','--to','D') 2 $null
+          Run-Case 'snapshot-unwritable' @('--edges','data/fig1_edges.csv','--nodes','data/fig1_nodes.csv','--from','A','--to','D','--snapshot','nodir/x.bmp') 2 'Lỗi: không ghi được tệp ảnh nodir/x.bmp'
+          if ($script:failed) { exit 1 }
+          exit 0
+      - name: Create graphics snapshots
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          foreach ($view in @('route', 'dijkstra', 'perm', 'matrix')) {
+            & ./build/route.exe --edges data/fig1_edges.csv --nodes data/fig1_nodes.csv --from A --to D --via B,C --snapshot "build/fig1-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($view in @('route', 'dijkstra')) {
+            & ./build/route.exe --edges data/dataset.csv --from DA --to BHH --via SG,NB --snapshot "build/dataset-$view.bmp" --snapshot-view $view
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & ./build/route.exe --gui-snapshot build/gui-data.bmp --gui-mode data
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-places.bmp --gui-mode places
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-route.bmp --gui-mode route --from DA --to BHH --via SG,NB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/route.exe --gui-snapshot build/gui-route5.bmp --gui-mode route --from DA --to BHH --via SG,NB,LT,CCL,BQ
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DIGP_GFX_SCALE = '1.5'
+          & ./build/route.exe --gui-snapshot build/gui-route5-scale150.bmp --gui-mode route --from DA --to BHH --via SG,NB,LT,CCL,BQ
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:DIGP_GFX_SCALE
+          $bytes = [System.IO.File]::ReadAllBytes('build/gui-route5-scale150.bmp')
+          $width = [BitConverter]::ToInt32($bytes, 18)
+          $height = [Math]::Abs([BitConverter]::ToInt32($bytes, 22))
+          if ($width -ne 1650 -or $height -ne 1080) {
+            throw "High-DPI snapshot has ${width}x${height}, expected 1650x1080"
+          }
+          & ./build/route.exe --gui-snapshot build/gui-demo.bmp --gui-mode demo --from DA --to BHH --via SG,NB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $snapshots = @(
+            'build/fig1-route.bmp', 'build/fig1-dijkstra.bmp',
+            'build/fig1-perm.bmp', 'build/fig1-matrix.bmp',
+            'build/dataset-route.bmp', 'build/dataset-dijkstra.bmp',
+            'build/gui-data.bmp', 'build/gui-places.bmp',
+            'build/gui-route.bmp', 'build/gui-route5.bmp',
+            'build/gui-route5-scale150.bmp',
+            'build/gui-demo.bmp'
+          )
+          foreach ($file in $snapshots) {
+            if (-not (Test-Path $file) -or (Get-Item $file).Length -le 100000) {
+              throw "Snapshot missing or too small: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshots
+          path: build/*.bmp
